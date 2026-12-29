@@ -58,6 +58,9 @@ def _end_with_this_program():
     return setup
 
 
+_DEVICE_OPTIONS = ("-ngl", "--gpu-layers", "--n-gpu-layers", "-dev", "--device")
+
+
 @dataclass
 class LocalServerConfig:
     """Comprehensive hardware & engine tuning configuration for local LLM servers."""
@@ -155,6 +158,10 @@ class LocalServerManager:
         ]
         if self.config.n_gpu_layers > 0:
             args.extend(["-ngl", str(self.config.n_gpu_layers)])
+        elif self.binary_name != "bitnet-server" and not any(a in _DEVICE_OPTIONS for a in self.config.extra_args):
+            # Without a word about it an engine with a GPU backend moves the whole model to the GPU, and with
+            # "-ngl 0" alone it still computes prompts there. On Mali GPUs both gave wrong text (Galaxy S21, A35).
+            args.extend(["-ngl", "0", "--device", "none"])
         if self.config.flash_attn:
             args.extend(["-fa", "on"])
         if self.config.cache_type_k != "f16":

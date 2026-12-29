@@ -79,6 +79,14 @@ def test_bitnet_server_cli_builder():
     assert "-m" in cli_args
     assert "-t" in cli_args and "6" in cli_args
 
+def test_no_gpu_layers_means_the_cpu():
+    args = LocalServerConfig(model_path="m.gguf").build_command()
+    assert args[args.index("-ngl") + 1] == "0"
+    assert args[args.index("--device") + 1] == "none"
+    assert "none" not in LocalServerConfig(model_path="m.gguf", n_gpu_layers=99).build_command()
+    own = LocalServerConfig(model_path="m.gguf", extra_args=["--device", "Vulkan0", "-ngl", "9"]).build_command()
+    assert own.count("--device") == 1 and own.count("-ngl") == 1
+
 def test_threads_follow_the_cores_of_this_process(monkeypatch):
     import os
     for cores, threads in ((1, 1), (3, 3), (8, 4)):

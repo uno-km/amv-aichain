@@ -8,6 +8,7 @@
 - `pull` and `run` end with exit code 1 when they fail (0 before).
 - `amv-aichain install llamacpp` installs the engine that `run` needs; the old hint installed something else.
 - `run` starts the engine of `amv-llamacpp`. It passed options that this engine does not know (`--ubatch`, `-fa` without a value), so the server ended at once.
+- `run` computes on the CPU, as documented. Nothing told the engine so, and an engine with a GPU backend took the GPU by itself; on phones with a Mali GPU the answers were nonsense. `n_gpu_layers` still selects the GPU; the managed `LocalAgent` ignored it.
 - The engine gets as many threads as Android gives cores to Termux, at most 4. It got one less than the phone has, which more than halved the speed in the background.
 - `run <path>` accepts paths with capital letters, and the server that `run` started ends with the session. Before, it kept running and `stop` did not find it.
 - The tools for the other packages (bitnet, stt, diffusion, playwright) call commands that exist; every call failed before. A wrong audio path is an error and no longer starts a recording of the microphone. Results go to the temporary folder of the system instead of `/tmp`, which Termux does not have, and slow engines get enough time.

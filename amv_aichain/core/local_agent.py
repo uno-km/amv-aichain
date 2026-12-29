@@ -920,7 +920,8 @@ class LocalAgent:
                     host="127.0.0.1",
                     port=port,
                     threads=actual_threads,
-                    n_ctx=m_cfg.n_ctx
+                    n_ctx=m_cfg.n_ctx,
+                    n_gpu_layers=m_cfg.n_gpu_layers
                 )
                 server_mgr = LocalServerManager(srv_cfg, binary_name=m_cfg.binary_name)
                 server_mgr.start(wait_ready=False)
