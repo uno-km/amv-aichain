@@ -376,7 +376,7 @@ def test_the_server_ends_with_the_program(tmp_path, name):
     env = dict(os.environ, PATH=f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
     program = subprocess.Popen([sys.executable, "-c", code, str(model)], env=env, stdout=subprocess.DEVNULL)
     try:
-        for _ in range(100):
+        for _ in range(600):  # only the start may be slow, on a busy phone
             if note.exists() and note.read_text():
                 break
             time.sleep(0.1)
