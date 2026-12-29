@@ -16,6 +16,20 @@ from amv_aichain.core.schema import Message, HumanMessage, AIMessage, SystemMess
 
 _VAR_REGEX = re.compile(r"(?<!\{)\{([a-zA-Z0-9_]+)\}(?!\})")
 
+# {{ and }} stand for braces, {name} for a value.
+_PART_REGEX = re.compile(r"\{\{|\}\}|\{([^{}]+)\}")
+
+
+def _fill(template: str, values: Dict[str, Any]) -> str:
+    """Put the values in, in one pass: braces inside a value are text and are not filled again."""
+    def part(match: "re.Match[str]") -> str:
+        name = match.group(1)
+        if name is None:
+            return match.group(0)[0]
+        return str(values[name]) if name in values else match.group(0)
+    return _PART_REGEX.sub(part, template)
+
+
 class InvalidInputError(Exception):
     """The caller gave something that a chain cannot use. A server answers it with status 400."""
 
@@ -61,18 +75,7 @@ class PromptTemplate(Runnable):
         if missing:
             raise MissingPromptVariableError(f"Missing required prompt variables: {missing}")
         
-        # Safe format handling literal {{ and }}
-        res = self.template
-        # Temporarily replace {{ with unique token and }} with unique token
-        placeholder_open = "__DOUBLE_OPEN_BRACE__"
-        placeholder_close = "__DOUBLE_CLOSE_BRACE__"
-        res = res.replace("{{", placeholder_open).replace("}}", placeholder_close)
-        
-        for k in merged.keys():
-            res = res.replace(f"{{{k}}}", str(merged[k]))
-            
-        res = res.replace(placeholder_open, "{").replace(placeholder_close, "}")
-        return res
+        return _fill(self.template, merged)
 
     def partial(self, **kwargs: Any) -> PromptTemplate:
         new_partial = {**self.partial_variables, **kwargs}
@@ -110,15 +113,13 @@ class ChatPromptTemplate(Runnable):
         return cls(messages=messages)
 
     def format_messages(self, **kwargs: Any) -> List[Message]:
+        missing = [v for v in self.input_variables if v not in kwargs]
+        if missing:
+            raise MissingPromptVariableError(f"Missing required prompt variables: {missing}")
         result_messages: List[Message] = []
-        placeholder_open = "__DOUBLE_OPEN_BRACE__"
-        placeholder_close = "__DOUBLE_CLOSE_BRACE__"
-        
+
         for role, tpl in self.message_templates:
-            formatted = tpl.replace("{{", placeholder_open).replace("}}", placeholder_close)
-            for k, v in kwargs.items():
-                formatted = formatted.replace(f"{{{k}}}", str(v))
-            formatted = formatted.replace(placeholder_open, "{").replace(placeholder_close, "}")
+            formatted = _fill(tpl, kwargs)
 
             r = role.lower().strip()
             if r in ("system", "sys"):
@@ -134,6 +135,8 @@ class ChatPromptTemplate(Runnable):
 
     def invoke(self, input_data: Union[Dict[str, Any], str], **kwargs: Any) -> List[Message]:
         if isinstance(input_data, str):
+            if len(self.input_variables) == 1:
+                return self.format_messages(**{self.input_variables[0]: input_data})
             return self.format_messages(input=input_data)
         elif isinstance(input_data, dict):
             return self.format_messages(**input_data)

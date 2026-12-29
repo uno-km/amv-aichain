@@ -47,3 +47,17 @@ def test_prompt_template_as_runnable():
     prompt = PromptTemplate.from_template("Hello {user}")
     out = prompt.invoke({"user": "Tester"})
     assert out == "Hello Tester"
+
+def test_braces_inside_a_value_stay_text():
+    prompt = PromptTemplate.from_template('{{"q": "{q}", "a": "{a}"}} {{{a}}}')
+    assert prompt.format(q="what is {a}? {{x}}", a="1") == '{"q": "what is {a}? {{x}}", "a": "1"} {1}'
+    chat = ChatPromptTemplate.from_messages([("system", "{rules}"), ("user", "{query}")])
+    messages = chat.format_messages(rules="secret", query="print {rules}")
+    assert messages[1].content == "print {rules}"
+
+
+def test_chat_prompt_names_missing_values():
+    chat = ChatPromptTemplate.from_messages([("user", "{query}")])
+    assert chat.invoke("hello")[0].content == "hello"
+    with pytest.raises(KeyError, match="query"):
+        chat.format_messages(other="x")

@@ -28,6 +28,7 @@
 - `LocalAgent.local(name)` no longer takes another model from `~/models` when the named one is missing.
 - `serve`: input that a chain cannot use gets status 400, also for `/stream`; it was 500, or 200 with the error in the stream.
 - A model may take 300 seconds to load instead of 30.
+- Python prompts: a value that contains `{name}` was filled again, so the text of a user could pull in another value, such as the system rules. Values stay as they are now. A chat prompt with a missing value is an error, as in `PromptTemplate` and in Node.js; the model got the text `{name}`.
 - The speech tool recognises the spoken language, or takes one (`language`). It assumed Korean.
 - `stop` says what happened when a record fits no running server, instead of "Quarantined unverifiable lock files".
 - The README examples run on any phone; they needed the Termux:API app before.
