@@ -27,8 +27,8 @@
     {
       "title_en": "Zero Cloud Egress Architecture",
       "title_ko": "서버 비용 0원 완전 온디바이스",
-      "desc_en": "Operates 100% on the local client without external network telemetry leaks.",
-      "desc_ko": "외부 네트워크 통신 없이 100% 로컬 클라이언트에서 독립 구동됩니다."
+      "desc_en": "Operates on the local client without external network telemetry leaks.",
+      "desc_ko": "외부 네트워크 통신 없이 로컬 클라이언트에서 독립 구동됩니다."
     },
     {
       "title_en": "Memory Leakage Protection",

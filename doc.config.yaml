@@ -16,8 +16,8 @@ quick_install_cmd: 'pip install amv-aichain
   npm install amv-aichain'
 why_challenge_en: Standard enterprise frameworks (LangChain, LlamaIndex, CrewAI) pull in 45+ heavy dependencies (Pydantic-core, Chroma, Tiktoken) weighing 200MB+ that constantly fail to compile on Android Bionic ARM64 and trigger instant Out-Of-Memory (LMK) kernel kills.
 why_challenge_ko: 기존 LangChain 및 LlamaIndex는 45개 이상의 무거운 외부 의존성(Pydantic-core, ChromaDB, Tiktoken)으로 인해 안드로이드 Bionic ARM64에서 C/Rust 컴파일 오류를 일으키고, 180MB가 넘는 유휴 메모리 점유로 안드로이드 LMK(Low Memory Killer)에 의해 프로세스가 즉각 강제 종료됩니다.
-description_en: AMV-AIChain provides 100% pure standard-library LCEL pipe chaining (prompt | llm | parser), autonomous StateGraph agents, on-device SQLite vector RAG, and first-class Android smartphone hardware actuation (battery, temperature, haptics, GPS) in a tiny 94KB footprint.
-description_ko: 외부 의존성 0개(Zero-Dependency)의 순수 표준 라이브러리 기반으로 LangChain 호환 LCEL 파이프 체이닝(prompt | llm | parser), StateGraph 자율 에이전트, 온디바이스 SQLite 코사인 벡터 검색, 스마트폰 하드웨어 직접 제어(배터리, 온도, 진동, GPS)를 94KB 초경량 코어로 완벽히 제공합니다.
+description_en: AMV-AIChain provides pure standard-library LCEL pipe chaining (prompt | llm | parser), autonomous StateGraph agents, on-device SQLite vector RAG, and first-class Android smartphone hardware actuation (battery, temperature, haptics, GPS) in a tiny 94KB footprint.
+description_ko: 외부 의존성 0개(Zero-Dependency)의 순수 표준 라이브러리 기반으로 LangChain 호환 LCEL 파이프 체이닝(prompt | llm | parser), StateGraph 자율 에이전트, 온디바이스 SQLite 코사인 벡터 검색, 스마트폰 하드웨어 직접 제어(배터리, 온도, 진동, GPS)를 94KB 초경량 코어로 제공합니다.
 code_example_py: 'from amv_aichain import PromptTemplate, OpenAICompatibleChat, StringOutputParser
 
 
@@ -58,7 +58,7 @@ features:
   desc_en: Written entirely in Python stdlib (urllib, sqlite3, json) and Node.js ESM. No C/Rust compiler required on Android Bionic ARM64.
   desc_ko: 순수 파이썬 표준 라이브러리와 Node.js ESM으로만 작성되어 안드로이드 Bionic ARM64에서 빌드 툴 없이 즉각 구동됩니다.
 - title_en: LCEL Pipeline Compatibility
-  title_ko: LangChain LCEL 파이프라인 100% 호환
+  title_ko: LangChain LCEL 방식 파이프라인
   desc_en: Full Runnable Protocol support with the pipe operator (prompt | llm | parser) and real-time streaming chunk emission.
   desc_ko: 파이프 연산자(|)를 통한 체인 결합과 실시간 토큰 스트리밍을 표준 LangChain 문법 그대로 지원합니다.
 - title_en: Native Smartphone Hardware Actuation
@@ -88,7 +88,7 @@ matrix_table:
 changelog:
 - version: v1.2.0
   date: '2026-10-13'
-  title: Fail-Fast Zero-Silent-Exception & amv-runtime v2 Integration
+  title: Fail-Fast Explicit Errors & amv-runtime v2 Integration
   type: Production Release (Latest)
   summary_ko: '136개 유닛 테스트 전수 검증을 통해 침묵 예외(except: pass)를 전면 박멸하고, amv-runtime v2 하드웨어 가속 연동 및 클러스터 오케스트레이터 어댑터 탑재.'
   summary_en: Eliminated all silent exception handlers across 136 unit tests, migrated hardware acceleration to amv-runtime v2, and integrated cluster orchestrator adapter.
