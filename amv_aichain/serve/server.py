@@ -329,6 +329,9 @@ class AgentServer(ThreadingHTTPServer):
         self.max_body_bytes = max_body_bytes
         self.quiet = quiet
         self.recent_traces: List[Dict[str, Any]] = []
+        # Android gives a thread 1 MB of stack, and Python 3.14 does not notice that: input with deep nesting ended
+        # the whole process instead of raising a RecursionError. The threads get 8 MB, as on Linux.
+        threading.stack_size(8 * 1024 * 1024)
         super().__init__((host, port), _AgentRequestHandler)
         self._thread: Optional[threading.Thread] = None
 

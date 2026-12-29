@@ -139,3 +139,11 @@ def test_serve_answers_with_a_model_server(monkeypatch, capsys):
             server.stop()
         model.shutdown()
         model.server_close()
+
+
+def test_deep_nesting_does_not_end_the_process(server):
+    for body in ("[" * 200000, '{"a":' * 200000):
+        connection = http.client.HTTPConnection("127.0.0.1", server.server_address[1], timeout=10)
+        connection.request("POST", "/invoke", body, {"Authorization": "Bearer schlüssel".encode("utf-8")})
+        assert connection.getresponse().status == 400
+        connection.close()
