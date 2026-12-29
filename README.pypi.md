@@ -10,7 +10,10 @@
 
 ```bash
 pip install amv-aichain
+amv-aichain install llamacpp    # engine (llama-server)
+amv-aichain run qwen-2.5-0.5b   # downloads 491 MB, starts the server on port 8080 and opens a chat
 ```
+While that chat is open, the server answers programs such as this one:
 
 ## Quickstart
 

@@ -154,7 +154,9 @@ export abstract class BaseChatModel implements Runnable<Message[] | string, AIMe
   abstract stream(messages: Message[] | string, options?: any): AsyncIterable<StreamChunk>;
 
   async invoke(input: Message[] | string, options?: any): Promise<AIMessage> {
-    const res = await this.generate(input, options);
+    // A prompt template passes on a string; the providers expect a list of messages.
+    const messages = typeof input === "string" ? [{ role: "user", content: input }] as Message[] : input;
+    const res = await this.generate(messages, options);
     return res.message;
   }
 

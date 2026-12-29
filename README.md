@@ -28,7 +28,10 @@ AMV-AIChain provides 100% pure standard-library LCEL pipe chaining (prompt | llm
 ### Python (PyPI)
 ```bash
 pip install amv-aichain
+amv-aichain install llamacpp    # engine (llama-server)
+amv-aichain run qwen-2.5-0.5b   # downloads 491 MB, starts the server on port 8080 and opens a chat
 ```
+While that chat is open, the server answers programs such as this one:
 ```python
 from amv_aichain import PromptTemplate, OpenAICompatibleChat, StringOutputParser, get_battery_status
 

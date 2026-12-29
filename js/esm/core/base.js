@@ -132,7 +132,9 @@ export function createPipeline(steps) {
 }
 export class BaseChatModel {
     async invoke(input, options) {
-        const res = await this.generate(input, options);
+        // A prompt template passes on a string; the providers expect a list of messages.
+        const messages = typeof input === "string" ? [{ role: "user", content: input }] : input;
+        const res = await this.generate(messages, options);
         return res.message;
     }
     pipe(next) {

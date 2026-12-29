@@ -24,34 +24,41 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional
 from amv_aichain import __version__, serve, PromptTemplate, LocalServerConfig, LlamaCppServer, LocalServerManager
 
+# The revision is pinned, so file and checksum stay a pair. Checksums: LFS object ids of that revision.
 MODELS_REGISTRY = {
-    "llama-3.2-3b": {
-        "url": "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/main/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
-        "filename": "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
-        "size_desc": "~1.9 GB",
-        "sha256": "4b68ff56a84d4b1f621375d8624dfdf232ecb4cefe41b3152db4ef8f36c4b260"
+    "qwen-2.5-0.5b": {
+        "url": "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "filename": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+        "size_desc": "491 MB",
+        "sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
     },
     "qwen-2.5-1.5b": {
-        "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf",
+        "url": "https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/91cad51170dc346986eccefdc2dd33a9da36ead9/qwen2.5-1.5b-instruct-q4_k_m.gguf",
         "filename": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
-        "size_desc": "~0.98 GB",
-        "sha256": "748805f1cfb88f349c256037a505b263b827e7f1f9d519b5b2fb82200234a919"
+        "size_desc": "1.12 GB",
+        "sha256": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
     },
-    "bitnet-3b": {
-        "url": "https://huggingface.co/1bitLLM/bitnet_b1_58-3B-GGUF/resolve/main/bitnet_b1_58-3B-Q4_K_M.gguf",
-        "filename": "bitnet_b1_58-3B-Q4_K_M.gguf",
-        "size_desc": "~1.8 GB",
-        "sha256": "099a531e2ecf57e51dfadcf9779dfcf38760085a21e4ea47535b6a782b6be070"
+    "llama-3.2-3b": {
+        "url": "https://huggingface.co/bartowski/Llama-3.2-3B-Instruct-GGUF/resolve/5ab33fa94d1d04e903623ae72c95d1696f09f9e8/Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+        "filename": "Llama-3.2-3B-Instruct-Q4_K_M.gguf",
+        "size_desc": "2.02 GB",
+        "sha256": "6c1a2b41161032677be168d354123594c0e6e67d2b9227c84f296ad037c728ff",
     },
-    "bge-micro": {
-        "url": "https://huggingface.co/CompendiumLabs/bge-micro-v2-gguf/resolve/main/bge-micro-v2-q4_k_m.gguf",
-        "filename": "bge-micro-v2-q4_k_m.gguf",
-        "size_desc": "~28 MB",
-        "sha256": "47a3e6f9d2a6dbca142e057863eebe665e7ce2913e64ca6e9ebdc5ef6951bdf8"
-    }
+    "bge-small": {
+        "url": "https://huggingface.co/CompendiumLabs/bge-small-en-v1.5-gguf/resolve/d32f8c040ea3b516330eeb75b72bcc2d3a780ab7/bge-small-en-v1.5-q4_k_m.gguf",
+        "filename": "bge-small-en-v1.5-q4_k_m.gguf",
+        "size_desc": "25 MB",
+        "sha256": "363a0a4855dff6c653e06efe3209157debcf7f74e52d0d7c71e2747cd523043e",
+        "embedding_only": True,  # no chat; for the memory module
+    },
 }
 
 ECOSYSTEM_MODULES = {
+    "llamacpp": {
+        "pypi": "amv-llamacpp",
+        "post_install": ["amv-llama", "install"],
+        "desc": "On-device GGUF engine; provides the llama-server that 'amv-aichain run' starts"
+    },
     "bitnet": {
         "pypi": "amv-bitnet",
         "post_install": ["amv-bitnet", "--help"],
@@ -167,7 +174,7 @@ def cmd_setup() -> None:
     
     # Check Termux:API
     has_api = bool(shutil.which("termux-battery-status"))
-    print(f"- Termux-API CLI Tools : {'[OK] Installed' if has_api else '[WARN] Not Installed (Kernel Sysfs Fallback Active)'}")
+    print(f"- Termux-API CLI Tools : {'[OK] Installed' if has_api else '[WARN] Not installed: battery, sensor and notification tools report an error (pkg install termux-api, plus the Termux:API app)'}")
     
     # Check llama-server
     has_llama = bool(shutil.which("llama-server"))
@@ -191,7 +198,13 @@ def cmd_setup() -> None:
         print(f"- {cli_name:<20}: {status_tag}")
 
     print("-" * 75)
-    print("[OK] Core Engine, StateGraph, Memory, Server, and Device modules verified.")
+    import importlib
+    for mod in ("core", "graph", "memory", "serve", "device"):
+        try:
+            importlib.import_module(f"amv_aichain.{mod}")
+            print(f"- amv_aichain.{mod:<8} : [OK] loads")
+        except ImportError as ex:
+            print(f"- amv_aichain.{mod:<8} : [ERROR] {ex}")
     print("=" * 75)
 
 def cmd_info() -> None:
@@ -283,7 +296,8 @@ def cmd_pull(model_name: str) -> None:
         dest_file = download_verified_model(model_name)
         print(f"[+] Successfully verified and ready: {dest_file}")
     except Exception as ex:
-        print(f"[-] Download failed: {str(ex)}")
+        print(f"[-] Download failed: {str(ex)}", file=sys.stderr)
+        sys.exit(1)
 
 def cmd_models() -> None:
     """Lists verified models available for local Termux execution."""
@@ -400,28 +414,31 @@ def cmd_run(model_name: str, replace: bool = False) -> None:
             model_file = download_verified_model(target)
             trust_level = "registry-sha256-verified"
         except Exception as ex:
-            print(f"[-] Model verification failed: {str(ex)}")
-            return
+            print(f"[-] Model verification failed: {str(ex)}", file=sys.stderr)
+            sys.exit(1)
+        if MODELS_REGISTRY[target].get("embedding_only"):
+            print(f"[-] '{target}' is an embedding model and cannot chat.", file=sys.stderr)
+            sys.exit(1)
     elif os.path.exists(target):
         if not os.path.isfile(target):
             print(f"[-] Target path '{target}' is not a regular file.")
-            return
+            sys.exit(1)
         # Verify GGUF magic header (Format screening only)
         try:
             with open(target, "rb") as f_chk:
                 if f_chk.read(4) != b"GGUF":
                     print(f"[-] File '{target}' is not a valid GGUF binary format.")
-                    return
+                    sys.exit(1)
         except Exception as ex:
             print(f"[-] Cannot read file '{target}': {str(ex)}")
-            return
+            sys.exit(1)
         model_file = target
         trust_level = "user-file-format-only (Warning: No registry checksum or signed manifest)"
     else:
         print(f"[-] Unknown model '{model_name}'. Available options:")
         for k, v in MODELS_REGISTRY.items():
             print(f"    - {k} ({v['size_desc']})")
-        return
+        sys.exit(1)
 
     print(f"✓ Model verified [Trust Level: {trust_level}]")
 
@@ -443,7 +460,7 @@ def cmd_run(model_name: str, replace: bool = False) -> None:
         if not replace:
             print(f"[-] Port 8080 is occupied by an incompatible server: {str(exc)}")
             print("    Hint: Pass --replace to terminate existing instance and launch with requested model.")
-            return
+            sys.exit(1)
         server_alive = True
 
     if server_alive and not replace:
@@ -458,8 +475,8 @@ def cmd_run(model_name: str, replace: bool = False) -> None:
         # Launch server
         if not shutil.which("llama-server"):
             print("[!] 'llama-server' binary not found in PATH.")
-            print("    Run 'amv-aichain install' to auto-provision native tools.")
-            return
+            print("    Install it with: amv-aichain install llamacpp")
+            sys.exit(1)
 
         cfg = LocalServerConfig(model_path=model_file, host="127.0.0.1", port=8080)
         mgr = LocalServerManager(cfg)
@@ -481,7 +498,7 @@ def cmd_run(model_name: str, replace: bool = False) -> None:
         except Exception as ex:
             print(f"[-] Server startup/verification failed: {str(ex)}")
             mgr.stop()
-            return
+            sys.exit(1)
 
     # Interactive Chat Session
     from amv_aichain import LocalAgent, get_default_device_tools
@@ -545,8 +562,8 @@ def main() -> None:
 
     # install (One-Touch auto-provisioning)
     inst_parser = subparsers.add_parser("install", help="One-touch auto-provisioning of Termux dependencies & ecosystem")
-    inst_parser.add_argument("target", nargs="?", default="core", choices=["core", "all", "ecosystem", "bitnet", "stt", "diffusion", "playwright", "train", "tts", "vision"], help="Target module to install (default: core)")
-    inst_parser.add_argument("--all", action="store_true", help="Install complete multimodal ecosystem (bitnet, stt, diffusion, playwright, train, tts, vision)")
+    inst_parser.add_argument("target", nargs="?", default="core", choices=["core", "all", "ecosystem", "llamacpp", "bitnet", "stt", "diffusion", "playwright", "train", "tts", "vision"], help="Target module to install (default: core)")
+    inst_parser.add_argument("--all", action="store_true", help="Install complete multimodal ecosystem (llamacpp, bitnet, stt, diffusion, playwright, train, tts, vision)")
 
     # setup
     subparsers.add_parser("setup", help="Diagnose environment and check native tools")

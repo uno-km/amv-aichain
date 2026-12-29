@@ -4,6 +4,11 @@
 - `__version__` and every other version string now state the version of the package (`2.0.0` in 2.0.1 and 2.0.2 before). A test compares them.
 - The `/health` answer of the server reports the package version instead of `1.0.12rc1`.
 - Documentation links point to ameva.pro.
+- None of the four listed models could be used: two checksums were wrong and two repositories are not public. The list now has `qwen-2.5-0.5b`, `qwen-2.5-1.5b`, `llama-3.2-3b` and `bge-small` (embeddings), each with a pinned revision and its real checksum. `bitnet-3b` and `bge-micro` are gone.
+- `pull` and `run` end with exit code 1 when they fail (0 before).
+- `amv-aichain install llamacpp` installs the engine that `run` needs; the old hint installed something else.
+- `setup` really loads the modules that it reports as working, and no longer claims a battery fallback.
+- Node.js: a prompt template followed by a chat model works (`messages.map is not a function` before), so the README example runs.
 
 ---
 

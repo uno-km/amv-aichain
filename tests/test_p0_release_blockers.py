@@ -575,7 +575,9 @@ def test_cmd_run_rejects_non_gguf_user_file(tmp_path, capsys):
     from amv_aichain.cli import cmd_run
     bad_file = tmp_path / "malicious.bin"
     bad_file.write_bytes(b"NOT_A_GGUF_HEADER")
-    cmd_run(str(bad_file))
+    with pytest.raises(SystemExit) as stop:  # a failed run is not exit code 0
+        cmd_run(str(bad_file))
+    assert stop.value.code == 1
     out = capsys.readouterr().out
     assert "not a valid GGUF binary format" in out
 

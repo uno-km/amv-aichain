@@ -109,7 +109,9 @@ def test_cmd_run_rejects_incompatible_server(monkeypatch, tmp_path, capsys):
     # Create dummy valid GGUF model
     m = tmp_path / "target.gguf"
     m.write_bytes(b"GGUF_TEST_DATA")
-    cmd_run(str(m), replace=False)
+    with pytest.raises(SystemExit) as stop:  # a failed run is not exit code 0
+        cmd_run(str(m), replace=False)
+    assert stop.value.code == 1
     out = capsys.readouterr().out
     assert "occupied by an incompatible server" in out
 
@@ -150,7 +152,9 @@ def test_cmd_run_newly_started_server_is_identity_verified(monkeypatch, tmp_path
     m = tmp_path / "expected_model.gguf"
     m.write_bytes(b"GGUF_VALID_HEADER_DATA")
 
-    cmd_run(str(m), replace=False)
+    with pytest.raises(SystemExit) as stop:  # a failed run is not exit code 0
+        cmd_run(str(m), replace=False)
+    assert stop.value.code == 1
     out = capsys.readouterr().out
     assert "Server startup/verification failed" in out
     assert "Model ID mismatch" in out
@@ -176,3 +180,24 @@ def test_cmd_install_target_options(capsys, monkeypatch):
     assert "vision" in ECOSYSTEM_MODULES
     assert ECOSYSTEM_MODULES["tts"]["pypi"] == "amv-tts"
     assert ECOSYSTEM_MODULES["vision"]["pypi"] == "amv-vision"
+
+def test_failed_pull_and_run_exit_with_1(monkeypatch, capsys):
+    from amv_aichain import cli
+
+    def fail(*args, **kwargs):
+        raise OSError("no network")
+
+    monkeypatch.setattr(cli, "download_verified_model", fail)
+    for call in (lambda: cli.cmd_pull("qwen-2.5-0.5b"), lambda: cli.cmd_run("qwen-2.5-0.5b"), lambda: cli.cmd_run("no-such-model")):
+        with pytest.raises(SystemExit) as stop:
+            call()
+        assert stop.value.code == 1
+
+
+def test_models_are_pinned_to_a_revision_with_a_checksum():
+    import re
+    from amv_aichain.cli import MODELS_REGISTRY
+
+    for name, info in MODELS_REGISTRY.items():
+        assert re.search(r"/resolve/[0-9a-f]{40}/" + re.escape(info["filename"]) + "$", info["url"]), name
+        assert re.fullmatch(r"[0-9a-f]{64}", info["sha256"]), name
