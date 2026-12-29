@@ -119,6 +119,8 @@ def create_react_agent(
 
     if system_prompt:
         effective_system_prompt = system_prompt
+    elif not normalized_tools:
+        effective_system_prompt = None  # a tool format without tools makes small models invent tool calls
     else:
         tool_lines = [f"- {t.name}: {t.description}" for t in normalized_tools]
         effective_system_prompt = (

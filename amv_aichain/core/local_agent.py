@@ -950,22 +950,8 @@ class LocalAgent:
                         f"Recent Server Diagnostics:\n{diagnostics}"
                     )
 
-                from amv_aichain.core.process_identity import get_process_start_identity
-                target_pid = proc.pid if proc else os.getpid()
-                start_ident = get_process_start_identity(target_pid)
-                if not start_ident:
-                    raise LocalAgentError(f"Unable to establish trustworthy process start identity for target process {target_pid}.")
-
-                lock_meta = {
-                    "schemaVersion": 1,
-                    "pid": target_pid,
-                    "startIdentity": start_ident,
-                    "executablePath": shutil.which(m_cfg.binary_name) or m_cfg.binary_name,
-                    "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                    "endpoint": endpoint_url,
-                    "modelPath": model_path,
-                    "protocolVersion": "1.0"
-                }
+                from amv_aichain.core.process_identity import server_record
+                lock_meta = server_record(proc.pid, m_cfg.binary_name, endpoint_url, model_path)
                 lock_handle.seek(0)
                 lock_handle.truncate()
                 lock_handle.write(json.dumps(lock_meta, indent=2))

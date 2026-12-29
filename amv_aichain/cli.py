@@ -20,6 +20,7 @@ import signal
 import socket
 import tempfile
 import argparse
+import contextlib
 import subprocess
 import threading
 import urllib.request
@@ -296,7 +297,8 @@ def download_verified_model(model_name: str, force: bool = False) -> str:
 def cmd_pull(model_name: str) -> None:
     """Downloads verified lightweight model GGUF with streaming SHA-256 verification."""
     try:
-        dest_file = download_verified_model(model_name)
+        with _cleanup_on_signals():
+            dest_file = download_verified_model(model_name)
         print(f"[+] Successfully verified and ready: {dest_file}")
     except Exception as ex:
         print(f"[-] Download failed: {str(ex)}", file=sys.stderr)
@@ -411,40 +413,58 @@ def _port_in_use(port: int, host: str = "127.0.0.1") -> bool:
         return False
 
 
-def cmd_run(model_name: str, replace: bool = False) -> None:
-    """1-Command User Experience: ensures model & server are ready, then launches interactive session.
-
-    The server that this call starts ends with it: at the end of the chat, after Ctrl+C, when the
-    terminal closes and when this program is killed.
-    """
+@contextlib.contextmanager
+def _cleanup_on_signals():
+    """SIGTERM and a closed terminal end the program through its `finally` blocks, exit code 128 + signal."""
     def end(signum: int, frame: Any) -> None:
         sys.exit(128 + signum)
 
     before = {}
     if threading.current_thread() is threading.main_thread():
         for name in ("SIGTERM", "SIGHUP"):
-            if hasattr(signal, name):
-                before[name] = signal.signal(getattr(signal, name), end)
-    started: List[LocalServerManager] = []
+            number = getattr(signal, name, None)
+            # nohup ignores SIGHUP on purpose; that stays so
+            if number is not None and signal.getsignal(number) is not signal.SIG_IGN:
+                before[number] = signal.signal(number, end)
     try:
-        _run_session(model_name, replace, started)
+        yield
     finally:
-        for server in started:
-            server.stop()
-        for name, handler in before.items():
-            signal.signal(getattr(signal, name), handler)
+        for number, handler in before.items():
+            signal.signal(number, handler)
 
 
-def _run_session(model_name: str, replace: bool, started: List[LocalServerManager]) -> None:
+def cmd_run(model_name: str, replace: bool = False) -> None:
+    """1-Command User Experience: ensures model & server are ready, then launches interactive session.
+
+    The server that this call starts ends with it: at the end of the chat, after Ctrl+C, when the
+    terminal closes and when this program is killed.
+    """
+    started: List[LocalServerManager] = []
+    record = Path(tempfile.gettempdir()) / "amv-aichain" / f"run-{os.getpid()}.lock"
+    with _cleanup_on_signals():
+        try:
+            _run_session(model_name, replace, started, record)
+        finally:
+            for server in started:
+                server.stop()
+                record.unlink(missing_ok=True)
+
+
+def _run_session(model_name: str, replace: bool, started: List[LocalServerManager], record: Path) -> None:
     from amv_aichain.core.local_agent import (
         ServerIdentityVerifier,
         ServerConnectionRefusedError,
         ServerProtocolMismatchError,
         ModelIdentityMismatchError,
     )
+    from amv_aichain.core.process_identity import server_record
     target = model_name.strip()
     if target.lower() in MODELS_REGISTRY:  # names in any case; a path stays as it is
         target = target.lower()
+        if not shutil.which("llama-server") and not _port_in_use(8080):  # before a long download
+            print("[!] 'llama-server' binary not found in PATH.")
+            print("    Install it with: amv-aichain install llamacpp")
+            sys.exit(1)
         try:
             model_file = download_verified_model(target)
             trust_level = "registry-sha256-verified"
@@ -494,7 +514,7 @@ def _run_session(model_name: str, replace: bool, started: List[LocalServerManage
     except (ServerProtocolMismatchError, ModelIdentityMismatchError) as exc:
         if not replace:
             print(f"[-] Port 8080 is occupied by an incompatible server: {str(exc)}")
-            print("    Hint: Pass --replace to terminate existing instance and launch with requested model.")
+            print("    Hint: --replace ends a server that amv-aichain started and starts the requested model.")
             sys.exit(1)
         server_alive = True
 
@@ -503,7 +523,7 @@ def _run_session(model_name: str, replace: bool, started: List[LocalServerManage
         print(f"Endpoint: {endpoint}")
         print(f"Model:    {target}")
     else:
-        if server_alive and replace:
+        if replace and (server_alive or _port_in_use(8080)):
             cmd_stop()
             for _ in range(20):  # it needs a moment to end
                 if not _port_in_use(8080):
@@ -513,6 +533,8 @@ def _run_session(model_name: str, replace: bool, started: List[LocalServerManage
         if _port_in_use(8080):
             print("[-] Port 8080 is in use by another program, or by a server that is still loading.", file=sys.stderr)
             print("    End that program, or wait a moment, and try again.", file=sys.stderr)
+            if replace:
+                print("    --replace ends only servers that amv-aichain started.", file=sys.stderr)
             sys.exit(1)
 
         # Launch server
@@ -535,6 +557,10 @@ def _run_session(model_name: str, replace: bool, started: List[LocalServerManage
                 expected_service="llama-server",
                 expected_model_id=expected_model_id
             )
+
+            record.parent.mkdir(parents=True, exist_ok=True)
+            record.write_text(json.dumps(server_record(
+                mgr.process.pid, mgr.binary_name, endpoint, model_file)), encoding="utf-8")
 
             print("✓ Local server started & strictly verified")
             print(f"Endpoint: {endpoint}")
@@ -597,7 +623,7 @@ def main() -> None:
     # run (1-Command UX)
     run_parser = subparsers.add_parser("run", help="1-command model execution & interactive chat")
     run_parser.add_argument("model", nargs="?", default="qwen-2.5-1.5b", help="Model name or GGUF path (default: qwen-2.5-1.5b)")
-    run_parser.add_argument("--replace", action="store_true", help="Stop existing server if running another model")
+    run_parser.add_argument("--replace", action="store_true", help="First end the server that another amv-aichain session started")
 
     # status
     status_parser = subparsers.add_parser("status", help="Check local AI server status")

@@ -4,10 +4,12 @@
 Unit tests for amv_aichain CLI module runtime & execution health
 """
 import os
+import shutil
 import sys
 import pytest
 import urllib.error
 from pathlib import Path
+from types import SimpleNamespace
 
 def test_cli_module_imports():
     import amv_aichain.cli
@@ -215,6 +217,9 @@ def test_run_keeps_the_path_and_stops_the_server_that_it_started(monkeypatch, tm
     calls = []
 
     class Manager:
+        binary_name = "llama-server"
+        process = SimpleNamespace(pid=os.getpid())
+
         def __init__(self, config):
             calls.append(config.model_path)
 
@@ -232,6 +237,7 @@ def test_run_keeps_the_path_and_stops_the_server_that_it_started(monkeypatch, tm
     monkeypatch.setattr(cli.shutil, "which", lambda name: name)
     monkeypatch.setattr(cli, "_port_in_use", lambda port: False)
     monkeypatch.setattr(local_agent.ServerIdentityVerifier, "verify", staticmethod(verify))
+    monkeypatch.setattr(cli.tempfile, "gettempdir", lambda: str(tmp_path))
     monkeypatch.setattr("builtins.input", lambda *a: "exit")
     cli.cmd_run(str(model))
     assert calls == [str(model), "start", "stop"]
@@ -253,6 +259,9 @@ def _runnable(monkeypatch, tmp_path, answer):
     calls = []
 
     class Manager:
+        binary_name = "llama-server"
+        process = SimpleNamespace(pid=os.getpid())
+
         def __init__(self, config):
             pass
 
@@ -270,6 +279,7 @@ def _runnable(monkeypatch, tmp_path, answer):
     monkeypatch.setattr(cli, "_port_in_use", lambda port: False)
     monkeypatch.setattr(cli.shutil, "which", lambda name: name)
     monkeypatch.setattr(local_agent.ServerIdentityVerifier, "verify", staticmethod(verify))
+    monkeypatch.setattr(cli.tempfile, "gettempdir", lambda: str(tmp_path))
     monkeypatch.setattr("builtins.input", lambda *a: "hello")
     monkeypatch.setattr(LocalAgent, "run", answer)
     return str(model), calls
@@ -383,3 +393,110 @@ def test_the_server_ends_with_the_program(tmp_path, name):
     finally:
         program.kill()
         program.wait()
+
+
+def test_without_tools_the_model_gets_no_tool_format():
+    """Small models answered "What is 2 plus 2?" with "Action: print"."""
+    from amv_aichain.core.schema import SystemMessage
+    from amv_aichain.graph.agent import create_react_agent, tool
+
+    seen = []
+
+    def model(messages):
+        seen.append([m.content for m in messages if isinstance(m, SystemMessage)])
+        return "4"
+
+    @tool()
+    def clock():
+        """The time."""
+
+    question = {"messages": []}
+    create_react_agent(model, []).invoke(dict(question))
+    create_react_agent(model, [], system_prompt="Be brief.").invoke(dict(question))
+    create_react_agent(model, [clock]).invoke(dict(question))
+    assert seen[0] == [] and seen[1] == ["Be brief."] and "- clock: The time." in seen[2][0]
+
+
+def test_run_looks_for_the_engine_before_the_download(monkeypatch, capsys):
+    from amv_aichain import cli
+
+    monkeypatch.setattr(cli.shutil, "which", lambda name: None)
+    monkeypatch.setattr(cli, "_port_in_use", lambda port: False)
+    monkeypatch.setattr(cli, "download_verified_model", lambda name: pytest.fail("downloaded first"))
+    with pytest.raises(SystemExit) as stop:
+        cli.cmd_run("qwen-2.5-0.5b")
+    assert stop.value.code == 1
+    assert "amv-aichain install llamacpp" in capsys.readouterr().out
+
+
+def test_sigterm_during_a_pull_goes_through_the_cleanup(monkeypatch):
+    import signal
+    from amv_aichain import cli
+
+    monkeypatch.setattr(cli, "download_verified_model",
+                        lambda name: signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None))
+    with pytest.raises(SystemExit) as stop:
+        cli.cmd_pull("qwen-2.5-0.5b")
+    assert stop.value.code == 143
+
+
+FAKE_SERVER = """import http.server, json, os, sys
+model = os.path.basename(sys.argv[sys.argv.index("-m") + 1])
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = json.dumps({"status": "ok", "service": "llama-server", "protocolVersion": "1.0",
+                           "model": {"id": model}, "data": [{"id": model}]}).encode()
+        self.send_response(200)
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+    def log_message(self, *args):
+        pass
+http.server.HTTPServer(("127.0.0.1", 8080), Handler).serve_forever()
+"""
+
+
+@pytest.mark.skipif(not sys.platform.startswith(("linux", "android")), reason="needs Linux or Android")
+def test_replace_ends_the_server_of_another_run(tmp_path):
+    """Real processes; the engine is a start script, as the one of amv-llamacpp can be."""
+    import subprocess
+    import time
+    from amv_aichain.cli import _port_in_use
+
+    if _port_in_use(8080):
+        pytest.skip("port 8080 is in use")
+    (tmp_path / "server.py").write_text(FAKE_SERVER)
+    engine = tmp_path / "llama-server"
+    engine.write_text(f'#!{shutil.which("sh")}\nexec {sys.executable} {tmp_path}/server.py "$@"\n')
+    engine.chmod(0o755)
+    env = dict(os.environ, PATH=f"{tmp_path}{os.pathsep}{os.environ['PATH']}", TMPDIR=str(tmp_path), PYTHONUNBUFFERED="1")
+
+    def run(name, *more):
+        (tmp_path / name).write_bytes(b"GGUF")
+        log = open(tmp_path / f"{name}.log", "w")
+        program = subprocess.Popen([sys.executable, "-m", "amv_aichain.cli", "run", str(tmp_path / name), *more],
+                                   env=env, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT)
+        for _ in range(150):
+            text = (tmp_path / f"{name}.log").read_text()
+            if "to quit" in text or program.poll() is not None:
+                break
+            time.sleep(0.1)
+        return program, text
+
+    programs = []
+    try:
+        first, text = run("one.gguf")
+        programs.append(first)
+        assert "started" in text, text
+        second, text = run("two.gguf", "--replace")
+        programs.append(second)
+        assert "stopped successfully" in text and "started" in text, text
+        second.communicate(b"exit\n", timeout=10)
+        first.communicate(b"exit\n", timeout=10)
+        assert (first.returncode, second.returncode) == (0, 0)
+        assert not _port_in_use(8080)
+        assert not list((tmp_path / "amv-aichain").glob("*.lock"))
+    finally:
+        for program in programs:
+            program.kill()
+            program.wait()

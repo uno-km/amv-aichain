@@ -15,7 +15,9 @@ Exception handling policy:
 from __future__ import annotations
 import logging
 import os
+import shutil
 import sys
+import time
 import hmac
 import ctypes
 from pathlib import Path
@@ -146,3 +148,28 @@ def verify_managed_process_ownership(pid: int, lock_meta: Dict[str, Any]) -> boo
         # 예상 밖 예외는 재발생
 
     return True
+
+
+def server_record(pid: int, binary: str, endpoint: str, model_path: str) -> Dict[str, Any]:
+    """What a lock file says about a running server, so that `stop` and `--replace` find it again.
+
+    The path is that of the program that really runs: `binary` can be a start script, and on some
+    phones Android starts every program through its linker.
+    """
+    identity = get_process_start_identity(pid)
+    if not identity:
+        raise RuntimeError(f"Unable to establish a start identity for process {pid}.")
+    try:
+        executable = os.path.realpath(os.readlink(f"/proc/{pid}/exe"))
+    except OSError:  # no /proc, for example on Windows
+        executable = shutil.which(binary) or binary
+    return {
+        "schemaVersion": 1,
+        "pid": pid,
+        "startIdentity": identity,
+        "executablePath": executable,
+        "startedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+        "endpoint": endpoint,
+        "modelPath": model_path,
+        "protocolVersion": "1.0",
+    }

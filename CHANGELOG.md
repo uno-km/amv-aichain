@@ -16,7 +16,9 @@
 - `serve`: 50 clients at once are answered (connections were dropped), an API key or header with other than ASCII characters works, clients that stop sending are dropped, and a port in use is a message instead of a traceback.
 - Node.js `serve()`: a failing stream or an invalid address in one request ended the whole program. Both get an error answer.
 - `run`: the server ends with the program also when the terminal closes, after `kill` and after a crash; it stayed in memory before. Ctrl+C ends with a short message and exit code 130, and an interrupted download leaves no partial file.
-- `run` says so when another program uses port 8080, and it asks the model without device tools: small models answered plain questions with a tool call.
+- `run` says so when another program uses port 8080, and it looks for the engine before it downloads a model.
+- `run` asks the model without device tools, and an agent without tools no longer sends the tool format: small models answered plain questions with a tool call.
+- `run --replace` and `stop` end the server that another `run` started, also when `llama-server` is a start script; they did not find it before.
 - The README examples run on any phone; they needed the Termux:API app before.
 - `setup` really loads the modules that it reports as working, and no longer claims a battery fallback.
 - Node.js: a prompt template followed by a chat model works (`messages.map is not a function` before), so the README example runs.
