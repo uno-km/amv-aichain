@@ -3,6 +3,8 @@
 """
 Unit tests for amv_aichain CLI module runtime & execution health
 """
+import os
+import sys
 import pytest
 import urllib.error
 from pathlib import Path
@@ -141,6 +143,7 @@ def test_cmd_run_newly_started_server_is_identity_verified(monkeypatch, tmp_path
     monkeypatch.setattr("urllib.request.build_opener", lambda *args: DynamicOpener())
     monkeypatch.setattr("urllib.request.urlopen", lambda *args, **kwargs: DynamicOpener().open(None))
     monkeypatch.setattr("shutil.which", lambda name: f"/fake/{name}")
+    monkeypatch.setattr("amv_aichain.cli._port_in_use", lambda port: False)
     stopped_called = False
     monkeypatch.setattr(LocalServerManager, "start", lambda self, **kwargs: None)
     def mock_stop(self):
@@ -227,6 +230,7 @@ def test_run_keeps_the_path_and_stops_the_server_that_it_started(monkeypatch, tm
 
     monkeypatch.setattr(cli, "LocalServerManager", Manager)
     monkeypatch.setattr(cli.shutil, "which", lambda name: name)
+    monkeypatch.setattr(cli, "_port_in_use", lambda port: False)
     monkeypatch.setattr(local_agent.ServerIdentityVerifier, "verify", staticmethod(verify))
     monkeypatch.setattr("builtins.input", lambda *a: "exit")
     cli.cmd_run(str(model))
@@ -237,3 +241,145 @@ def test_local_agent_uses_the_endpoint_keyword():
     from amv_aichain import LocalAgent
 
     assert "127.0.0.1:9999" in str(LocalAgent(endpoint="http://127.0.0.1:9999").chat_model.base_url)
+
+
+def _runnable(monkeypatch, tmp_path, answer):
+    """A `run` whose server and model are stand-ins; returns the model path and what happened."""
+    from amv_aichain import cli, LocalAgent
+    from amv_aichain.core import local_agent
+
+    model = tmp_path / "m.gguf"
+    model.write_bytes(b"GGUF")
+    calls = []
+
+    class Manager:
+        def __init__(self, config):
+            pass
+
+        def start(self, **kwargs):
+            calls.append(("start", kwargs.get("end_with_program")))
+
+        def stop(self):
+            calls.append("stop")
+
+    def verify(**kwargs):
+        if not calls:
+            raise local_agent.ServerConnectionRefusedError("nothing there")
+
+    monkeypatch.setattr(cli, "LocalServerManager", Manager)
+    monkeypatch.setattr(cli, "_port_in_use", lambda port: False)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: name)
+    monkeypatch.setattr(local_agent.ServerIdentityVerifier, "verify", staticmethod(verify))
+    monkeypatch.setattr("builtins.input", lambda *a: "hello")
+    monkeypatch.setattr(LocalAgent, "run", answer)
+    return str(model), calls
+
+
+def test_ctrl_c_during_an_answer_stops_the_server_and_exits_with_130(monkeypatch, tmp_path, capsys):
+    from amv_aichain import cli
+
+    seen = []
+
+    def answer(self, text):
+        seen.append(self.tools)
+        raise KeyboardInterrupt
+
+    model, calls = _runnable(monkeypatch, tmp_path, answer)
+    monkeypatch.setattr("sys.argv", ["amv-aichain", "run", model])
+    with pytest.raises(SystemExit) as stop:
+        cli.main()
+    assert stop.value.code == 130
+    assert calls == [("start", True), "stop"]
+    assert seen == [[]]  # a plain chat, no device tools
+    assert "Traceback" not in capsys.readouterr().err
+
+
+def test_sigterm_stops_the_server_and_puts_the_handler_back(monkeypatch, tmp_path):
+    import signal
+    from amv_aichain import cli
+
+    before = signal.getsignal(signal.SIGTERM)
+
+    def answer(self, text):
+        signal.getsignal(signal.SIGTERM)(signal.SIGTERM, None)
+
+    model, calls = _runnable(monkeypatch, tmp_path, answer)
+    with pytest.raises(SystemExit) as stop:
+        cli.cmd_run(model)
+    assert stop.value.code == 143
+    assert calls == [("start", True), "stop"]
+    assert signal.getsignal(signal.SIGTERM) is before
+
+
+def test_run_says_that_another_program_uses_the_port(monkeypatch, tmp_path, capsys):
+    from amv_aichain import cli
+
+    model, calls = _runnable(monkeypatch, tmp_path, lambda self, text: "")
+    monkeypatch.setattr(cli, "_port_in_use", lambda port: True)
+    with pytest.raises(SystemExit) as stop:
+        cli.cmd_run(model)
+    assert stop.value.code == 1 and calls == []
+    assert "Port 8080 is in use" in capsys.readouterr().err
+
+
+def test_an_interrupted_download_leaves_no_partial_file(monkeypatch, tmp_path):
+    from amv_aichain import cli
+
+    class Response:
+        sent = False
+
+        def read(self, size):
+            if self.sent:
+                raise KeyboardInterrupt
+            self.sent = True
+            return b"GGUF"
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            pass
+
+    monkeypatch.setattr(cli.os.path, "expanduser", lambda path: str(tmp_path))
+    monkeypatch.setattr(cli.urllib.request, "urlopen", lambda *a, **k: Response())
+    with pytest.raises(KeyboardInterrupt):
+        cli.download_verified_model("qwen-2.5-0.5b")
+    assert list(tmp_path.iterdir()) == []
+
+
+@pytest.mark.skipif(not sys.platform.startswith(("linux", "android")), reason="needs Linux or Android")
+@pytest.mark.parametrize("name", ["SIGKILL", "SIGTERM", "SIGHUP"])
+def test_the_server_ends_with_the_program(tmp_path, name):
+    """Real processes: a killed program leaves no server behind."""
+    import signal
+    import subprocess
+    import time
+
+    model = tmp_path / "m.gguf"
+    model.write_bytes(b"GGUF")
+    note = tmp_path / "pid"
+    engine = tmp_path / "llama-server"
+    engine.write_text(f"#!{sys.executable}\nimport os, time\nopen({str(note)!r}, 'w').write(str(os.getpid()))\ntime.sleep(60)\n")
+    engine.chmod(0o755)
+    code = ("import sys; from amv_aichain import cli; cli._port_in_use = lambda port: False; "
+            "sys.argv = ['amv-aichain', 'run', sys.argv[1]]; cli.main()")
+    env = dict(os.environ, PATH=f"{tmp_path}{os.pathsep}{os.environ['PATH']}")
+    program = subprocess.Popen([sys.executable, "-c", code, str(model)], env=env, stdout=subprocess.DEVNULL)
+    try:
+        for _ in range(100):
+            if note.exists() and note.read_text():
+                break
+            time.sleep(0.1)
+        engine_pid = int(note.read_text())
+        program.send_signal(getattr(signal, name))
+        code = program.wait(timeout=10)
+        assert code == {"SIGKILL": -9, "SIGTERM": 143, "SIGHUP": 129}[name]
+        for _ in range(50):
+            state = open(f"/proc/{engine_pid}/stat").read().rsplit(")", 1)[1].split()[0] if os.path.exists(f"/proc/{engine_pid}") else "gone"
+            if state in ("gone", "Z"):
+                break
+            time.sleep(0.1)
+        assert state in ("gone", "Z")
+    finally:
+        program.kill()
+        program.wait()

@@ -33,19 +33,16 @@ amv-aichain run qwen-2.5-0.5b   # downloads 491 MB, starts the server on port 80
 ```
 While that chat is open, the server answers programs such as this one:
 ```python
-from amv_aichain import PromptTemplate, OpenAICompatibleChat, StringOutputParser, get_battery_status
+from amv_aichain import PromptTemplate, OpenAICompatibleChat, StringOutputParser
 
-# 1. Read physical smartphone hardware telemetry
-battery = get_battery_status()
-
-# 2. Build LCEL Chain connected to local llama-server (port 8080)
-prompt = PromptTemplate.from_template("Phone Telemetry: {status}. Diagnose in 1 sentence:")
+# 1. A chain that asks the local llama-server (port 8080)
+prompt = PromptTemplate.from_template("Explain {topic} in one sentence:")
 llm = OpenAICompatibleChat(base_url="http://127.0.0.1:8080/v1", model="llama3", temperature=0.3)
 chain = prompt | llm | StringOutputParser()
 
-# 3. Execute with 0 external dependencies
-report = chain.invoke({"status": battery})
-print("AI Diagnostic:", report)
+# 2. Ask
+answer = chain.invoke({"topic": "a neural network"})
+print(answer)
 ```
 
 ### Node.js / TypeScript (npm)
@@ -53,19 +50,16 @@ print("AI Diagnostic:", report)
 npm install amv-aichain
 ```
 ```typescript
-import { PromptTemplate, OpenAICompatibleChat, StringOutputParser, getBatteryStatus } from 'amv-aichain';
+import { PromptTemplate, OpenAICompatibleChat, StringOutputParser } from 'amv-aichain';
 
-// 1. Read physical smartphone hardware telemetry
-const battery = await getBatteryStatus.func();
-
-// 2. Build LCEL Chain connected to local llama-server (port 8080)
-const prompt = PromptTemplate.fromTemplate('Phone Telemetry: {status}. Diagnose in 1 sentence:');
+// 1. A chain that asks the local llama-server (port 8080)
+const prompt = PromptTemplate.fromTemplate('Explain {topic} in one sentence:');
 const llm = new OpenAICompatibleChat({ baseUrl: 'http://127.0.0.1:8080/v1', model: 'llama3', temperature: 0.3 });
 const chain = prompt.pipe(llm).pipe(new StringOutputParser());
 
-// 3. Execute with 0 npm dependencies
-const report = await chain.invoke({ status: JSON.stringify(battery) });
-console.log('AI Diagnostic:', report);
+// 2. Ask
+const answer = await chain.invoke({ topic: 'a neural network' });
+console.log(answer);
 ```
 
 ---

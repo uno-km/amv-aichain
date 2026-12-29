@@ -16,9 +16,12 @@ import sys
 import json
 import time
 import shutil
+import signal
+import socket
 import tempfile
 import argparse
 import subprocess
+import threading
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -276,7 +279,7 @@ def download_verified_model(model_name: str, force: bool = False) -> str:
 
         os.replace(tmp_file, dest_file)
         return dest_file
-    except Exception:
+    except BaseException:  # also Ctrl+C
         if os.path.exists(tmp_file):
             try:
                 os.unlink(tmp_file)
@@ -400,8 +403,39 @@ def cmd_stop() -> None:
     else:
         print("No active managed server found to stop.")
 
+def _port_in_use(port: int, host: str = "127.0.0.1") -> bool:
+    try:
+        with socket.create_connection((host, port), timeout=1.0):
+            return True
+    except OSError:
+        return False
+
+
 def cmd_run(model_name: str, replace: bool = False) -> None:
-    """1-Command User Experience: ensures model & server are ready, then launches interactive session."""
+    """1-Command User Experience: ensures model & server are ready, then launches interactive session.
+
+    The server that this call starts ends with it: at the end of the chat, after Ctrl+C, when the
+    terminal closes and when this program is killed.
+    """
+    def end(signum: int, frame: Any) -> None:
+        sys.exit(128 + signum)
+
+    before = {}
+    if threading.current_thread() is threading.main_thread():
+        for name in ("SIGTERM", "SIGHUP"):
+            if hasattr(signal, name):
+                before[name] = signal.signal(getattr(signal, name), end)
+    started: List[LocalServerManager] = []
+    try:
+        _run_session(model_name, replace, started)
+    finally:
+        for server in started:
+            server.stop()
+        for name, handler in before.items():
+            signal.signal(getattr(signal, name), handler)
+
+
+def _run_session(model_name: str, replace: bool, started: List[LocalServerManager]) -> None:
     from amv_aichain.core.local_agent import (
         ServerIdentityVerifier,
         ServerConnectionRefusedError,
@@ -443,7 +477,6 @@ def cmd_run(model_name: str, replace: bool = False) -> None:
 
     print(f"✓ Model verified [Trust Level: {trust_level}]")
 
-    mgr = None  # the server that this call starts, if any
     # Check if existing server is running with strict identity and model matching
     endpoint = "http://127.0.0.1:8080"
     server_alive = False
@@ -472,7 +505,15 @@ def cmd_run(model_name: str, replace: bool = False) -> None:
     else:
         if server_alive and replace:
             cmd_stop()
-            time.sleep(1.0)
+            for _ in range(20):  # it needs a moment to end
+                if not _port_in_use(8080):
+                    break
+                time.sleep(0.25)
+
+        if _port_in_use(8080):
+            print("[-] Port 8080 is in use by another program, or by a server that is still loading.", file=sys.stderr)
+            print("    End that program, or wait a moment, and try again.", file=sys.stderr)
+            sys.exit(1)
 
         # Launch server
         if not shutil.which("llama-server"):
@@ -482,9 +523,10 @@ def cmd_run(model_name: str, replace: bool = False) -> None:
 
         cfg = LocalServerConfig(model_path=model_file, host="127.0.0.1", port=8080)
         mgr = LocalServerManager(cfg)
+        started.append(mgr)
         try:
             print("[*] Starting local server engine...")
-            mgr.start(wait_ready=True, timeout=120.0)  # loading a model takes a phone up to a minute
+            mgr.start(wait_ready=True, timeout=120.0, end_with_program=True)  # loading a model takes a phone up to a minute
 
             # Post-Spawn Verification: Ensure newly started instance strictly satisfies identity contract
             ServerIdentityVerifier.verify(
@@ -499,36 +541,33 @@ def cmd_run(model_name: str, replace: bool = False) -> None:
             print(f"Model:    {target}")
         except Exception as ex:
             print(f"[-] Server startup/verification failed: {str(ex)}")
-            mgr.stop()
             sys.exit(1)
 
     # Interactive Chat Session
-    from amv_aichain import LocalAgent, get_default_device_tools
-    agent = LocalAgent(endpoint=endpoint, tools=get_default_device_tools())
+    # Without device tools: small models answer a plain question with a tool call instead of a sentence.
+    from amv_aichain import LocalAgent
+    agent = LocalAgent(endpoint=endpoint)
     print("\n" + "=" * 70)
     print(f"Termux AI Sovereign Session ({target}) - Type 'exit' to quit")
     print("=" * 70)
 
-    try:
-        while True:
-            try:
-                user_input = input("\n[You] >>> ").strip()
-            except (EOFError, KeyboardInterrupt):
-                break
-            if not user_input or user_input.lower() in ("exit", "quit", "q"):
-                break
-            print("[AI]  ... thinking ...", end="\r")
-            try:
-                response = agent.run(user_input)
-                print(f"[AI]  {response}")
-            except Exception as ex:
-                print(f"[-] Error: {str(ex)}")
-    finally:
-        if mgr is not None:
-            mgr.stop()
-            print("\nSession ended, server stopped.")
-        else:
-            print("\nSession ended. The server was running before and stays on.")
+    while True:
+        try:
+            user_input = input("\n[You] >>> ").strip()
+        except (EOFError, KeyboardInterrupt):
+            break
+        if not user_input or user_input.lower() in ("exit", "quit", "q"):
+            break
+        print("[AI]  ... thinking ...", end="\r")
+        try:
+            response = agent.run(user_input)
+            print(f"[AI]  {response}")
+        except Exception as ex:
+            print(f"[-] Error: {str(ex)}")
+    if started:
+        print("\nSession ended, server stopped.")
+    else:
+        print("\nSession ended. The server was running before and stays on.")
 
 def cmd_serve(port: int, host: str, api_key: Optional[str] = None, allow_insecure_network: bool = False) -> None:
     """Launches instant 1-line agent server with Live Web Dashboard."""
@@ -593,6 +632,14 @@ def main() -> None:
     serve_parser.add_argument("--allow-insecure-network", action="store_true", help="Allow unauthenticated external network binding")
 
     args = parser.parse_args()
+    try:
+        _dispatch(args, parser)
+    except KeyboardInterrupt:
+        print("\nStopped.", file=sys.stderr)
+        sys.exit(130)
+
+
+def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None:
     if args.command == "run":
         cmd_run(args.model, replace=args.replace)
     elif args.command == "status":

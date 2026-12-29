@@ -15,19 +15,16 @@ npm install amv-aichain
 ## Quickstart
 
 ```typescript
-import { PromptTemplate, OpenAICompatibleChat, StringOutputParser, getBatteryStatus } from 'amv-aichain';
+import { PromptTemplate, OpenAICompatibleChat, StringOutputParser } from 'amv-aichain';
 
-// 1. Read physical smartphone hardware telemetry
-const battery = await getBatteryStatus.func();
-
-// 2. Build LCEL Chain connected to local llama-server (port 8080)
-const prompt = PromptTemplate.fromTemplate('Phone Telemetry: {status}. Diagnose in 1 sentence:');
+// 1. A chain that asks the local llama-server (port 8080)
+const prompt = PromptTemplate.fromTemplate('Explain {topic} in one sentence:');
 const llm = new OpenAICompatibleChat({ baseUrl: 'http://127.0.0.1:8080/v1', model: 'llama3', temperature: 0.3 });
 const chain = prompt.pipe(llm).pipe(new StringOutputParser());
 
-// 3. Execute with 0 npm dependencies
-const report = await chain.invoke({ status: JSON.stringify(battery) });
-console.log('AI Diagnostic:', report);
+// 2. Ask
+const answer = await chain.invoke({ topic: 'a neural network' });
+console.log(answer);
 ```
 
 ## Description

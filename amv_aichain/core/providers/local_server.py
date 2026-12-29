@@ -10,7 +10,10 @@ Zero external heavy dependencies - Pure Python 3.10+ standard library.
 """
 
 from __future__ import annotations
+import ctypes
 import os
+import signal
+import sys
 import time
 import shutil
 import collections
@@ -31,6 +34,28 @@ def _default_threads() -> int:
     except AttributeError:  # not Linux or Android
         cores = os.cpu_count() or 4
     return max(1, min(cores, 4))
+
+
+def _end_with_this_program():
+    """What the server does before it starts: end together with this program, also after SIGKILL.
+
+    The signal is tied to the thread that starts the server, so only for a caller whose main thread
+    starts it and stays until the end.
+    """
+    if sys.platform == "win32":
+        return None
+    try:
+        prctl = ctypes.CDLL(None, use_errno=True).prctl
+    except (OSError, AttributeError):  # not Linux or Android
+        return None
+    parent = os.getpid()
+
+    def setup() -> None:
+        prctl(1, signal.SIGKILL)  # PR_SET_PDEATHSIG
+        if os.getppid() != parent:
+            os._exit(1)  # the program ended before the call above
+
+    return setup
 
 
 @dataclass
@@ -170,8 +195,11 @@ class LocalServerManager:
 
 
 
-    def start(self, wait_ready: bool = True, timeout: float = 30.0) -> bool:
-        """Starts the server process in background and waits for health."""
+    def start(self, wait_ready: bool = True, timeout: float = 30.0, end_with_program: bool = False) -> bool:
+        """Starts the server process in background and waits for health.
+
+        end_with_program: the server also ends when this program is killed (see _end_with_this_program).
+        """
         if not shutil.which(self.binary_name):
             raise FileNotFoundError(f"Local server binary '{self.binary_name}' not found in PATH.")
 
@@ -182,7 +210,8 @@ class LocalServerManager:
         self.process = subprocess.Popen(
             cmd,
             stdout=subprocess.DEVNULL,
-            stderr=subprocess.PIPE
+            stderr=subprocess.PIPE,
+            preexec_fn=_end_with_this_program() if end_with_program else None,
         )
 
         self._log_thread = threading.Thread(target=self._drain_stderr, args=(self.process,), daemon=True)

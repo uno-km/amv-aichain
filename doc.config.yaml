@@ -18,50 +18,40 @@ why_challenge_en: Standard enterprise frameworks (LangChain, LlamaIndex, CrewAI)
 why_challenge_ko: 기존 LangChain 및 LlamaIndex는 45개 이상의 무거운 외부 의존성(Pydantic-core, ChromaDB, Tiktoken)으로 인해 안드로이드 Bionic ARM64에서 C/Rust 컴파일 오류를 일으키고, 180MB가 넘는 유휴 메모리 점유로 안드로이드 LMK(Low Memory Killer)에 의해 프로세스가 즉각 강제 종료됩니다.
 description_en: AMV-AIChain provides 100% pure standard-library LCEL pipe chaining (prompt | llm | parser), autonomous StateGraph agents, on-device SQLite vector RAG, and first-class Android smartphone hardware actuation (battery, temperature, haptics, GPS) in a tiny 94KB footprint.
 description_ko: 외부 의존성 0개(Zero-Dependency)의 순수 표준 라이브러리 기반으로 LangChain 호환 LCEL 파이프 체이닝(prompt | llm | parser), StateGraph 자율 에이전트, 온디바이스 SQLite 코사인 벡터 검색, 스마트폰 하드웨어 직접 제어(배터리, 온도, 진동, GPS)를 94KB 초경량 코어로 완벽히 제공합니다.
-code_example_py: 'from amv_aichain import PromptTemplate, OpenAICompatibleChat, StringOutputParser, get_battery_status
+code_example_py: 'from amv_aichain import PromptTemplate, OpenAICompatibleChat, StringOutputParser
 
 
-  # 1. Read physical smartphone hardware telemetry
+  # 1. A chain that asks the local llama-server (port 8080)
 
-  battery = get_battery_status()
-
-
-  # 2. Build LCEL Chain connected to local llama-server (port 8080)
-
-  prompt = PromptTemplate.from_template("Phone Telemetry: {status}. Diagnose in 1 sentence:")
+  prompt = PromptTemplate.from_template("Explain {topic} in one sentence:")
 
   llm = OpenAICompatibleChat(base_url="http://127.0.0.1:8080/v1", model="llama3", temperature=0.3)
 
   chain = prompt | llm | StringOutputParser()
 
 
-  # 3. Execute with 0 external dependencies
+  # 2. Ask
 
-  report = chain.invoke({"status": battery})
+  answer = chain.invoke({"topic": "a neural network"})
 
-  print("AI Diagnostic:", report)'
-code_example_js: 'import { PromptTemplate, OpenAICompatibleChat, StringOutputParser, getBatteryStatus } from ''amv-aichain'';
-
-
-  // 1. Read physical smartphone hardware telemetry
-
-  const battery = await getBatteryStatus.func();
+  print(answer)'
+code_example_js: 'import { PromptTemplate, OpenAICompatibleChat, StringOutputParser } from ''amv-aichain'';
 
 
-  // 2. Build LCEL Chain connected to local llama-server (port 8080)
+  // 1. A chain that asks the local llama-server (port 8080)
 
-  const prompt = PromptTemplate.fromTemplate(''Phone Telemetry: {status}. Diagnose in 1 sentence:'');
+  const prompt = PromptTemplate.fromTemplate(''Explain {topic} in one sentence:'');
 
   const llm = new OpenAICompatibleChat({ baseUrl: ''http://127.0.0.1:8080/v1'', model: ''llama3'', temperature: 0.3 });
 
   const chain = prompt.pipe(llm).pipe(new StringOutputParser());
 
 
-  // 3. Execute with 0 npm dependencies
+  // 2. Ask
 
-  const report = await chain.invoke({ status: JSON.stringify(battery) });
+  const answer = await chain.invoke({ topic: ''a neural network'' });
 
-  console.log(''AI Diagnostic:'', report);'
+  console.log(answer);'
 features:
 - title_en: Zero External Dependencies (94KB)
   title_ko: 외부 의존성 0개 (94KB 초경량)
