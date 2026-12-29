@@ -31,7 +31,7 @@ print(answer)
 ```
 
 ## Description
-AMV-AIChain provides 100% pure standard-library LCEL pipe chaining (prompt | llm | parser), autonomous StateGraph agents, on-device SQLite vector RAG, and first-class Android smartphone hardware actuation (battery, temperature, haptics, GPS) in a tiny 94KB footprint.
+AMV-AIChain provides LCEL pipe chaining with the standard library only (prompt | llm | parser), autonomous StateGraph agents, on-device SQLite vector RAG, and first-class Android smartphone hardware actuation (battery, temperature, haptics, GPS) in a package of about 100 KB.
 
 ## Documentation
 - [Official Documentation & API Reference](https://ameva.pro/lib/aichain/)
