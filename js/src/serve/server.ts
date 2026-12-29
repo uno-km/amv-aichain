@@ -160,8 +160,9 @@ export function serve(runnable: any, options: ServeOptions = {}): http.Server {
         const body = await readJsonBody(req, maxBodyBytes);
         const input = body.input !== undefined ? body.input : body;
         const result = typeof runnable.invoke === "function" ? await runnable.invoke(input) : await runnable(input);
+        const answer = JSON.stringify({ output: result }); // before the status: it can fail
         res.writeHead(200, { "Content-Type": "application/json" });
-        res.end(JSON.stringify({ output: result }));
+        res.end(answer);
       } catch (err: any) {
         const status = err.statusCode || 500;
         res.writeHead(status, { "Content-Type": "application/json" });

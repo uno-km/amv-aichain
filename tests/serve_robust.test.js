@@ -25,3 +25,12 @@ test("no single request ends the server", async () => {
   assert.match(await ask(port, "GET /health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"), /200 OK/);
   server.close();
 });
+
+test("a result that cannot be written as JSON is an error", async () => {
+  const circular = {};
+  circular.self = circular;
+  const server = serve({ invoke: async () => circular }, { port: 0 });
+  await new Promise((r) => server.once("listening", r));
+  assert.match(await ask(server.address().port, "POST /invoke HTTP/1.1\r\nHost: x\r\nConnection: close\r\nContent-Length: 2\r\n\r\n{}"), /500 .*INVOCATION_ERROR/s);
+  server.close();
+});
