@@ -72,5 +72,5 @@ Eliminated all silent exception handlers across 136 unit tests, migrated hardwar
 ---
 
 ## 🔗 Official Documentation
-- **Official Docs**: [https://uno-km.vercel.app/lib/aichain/](https://uno-km.vercel.app/lib/aichain/)
-- **API Reference**: [https://uno-km.vercel.app/lib/aichain/](https://uno-km.vercel.app/lib/aichain/)
+- **Official Docs**: [https://ameva.pro/lib/aichain/](https://ameva.pro/lib/aichain/)
+- **API Reference**: [https://ameva.pro/lib/aichain/](https://ameva.pro/lib/aichain/)

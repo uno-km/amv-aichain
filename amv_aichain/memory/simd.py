@@ -69,7 +69,7 @@ class NativeVectorEngine:
         candidates = [
             # 1. Environment variable override
             os.environ.get("AMEVA_VECTOR_LIB_PATH", ""),
-            # 2. Local ameva-runtime installation path in Termux
+            # 2. Local amv-runtime installation path in Termux
             os.path.expanduser("~/.local/share/ameva/current/lib/libameva_vector.so"),
             os.path.expanduser("~/.local/share/ameva/lib/libameva_vector.so"),
             # 3. Termux system lib path

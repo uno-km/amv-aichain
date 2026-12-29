@@ -15,6 +15,7 @@ import threading
 import urllib.parse
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from typing import Any, Dict, List, Optional, Sequence, Union
+from amv_aichain import __version__
 from amv_aichain.core.base import Runnable
 from amv_aichain.core.schema import Message, AIMessage, GenerationResult, StreamChunk
 from amv_aichain.serve.dashboard import DASHBOARD_HTML
@@ -101,7 +102,7 @@ class _AgentRequestHandler(BaseHTTPRequestHandler):
             health_payload = {
                 "status": "ok",
                 "service": "amv-aichain",
-                "version": "1.0.12rc1",
+                "version": __version__,
                 "protocolVersion": "1.0",
                 "model": {
                     "id": getattr(self.server.runnable, "model_id", "amv-aichain-agent"),

@@ -148,7 +148,7 @@ class AIChainOrchestratorAdapter:
             from amv_aichain import __version__
             return __version__
         except (ImportError, AttributeError):
-            return "1.1.1"
+            return "unknown"
 
 
 def create_adapter() -> AIChainOrchestratorAdapter:

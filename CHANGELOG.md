@@ -1,3 +1,12 @@
+# v2.0.3 (2026-12-29) — Exact version strings and current package names
+
+### Fixed
+- `__version__` and every other version string now state the version of the package (`2.0.0` in 2.0.1 and 2.0.2 before). A test compares them.
+- The `/health` answer of the server reports the package version instead of `1.0.12rc1`.
+- Documentation links point to ameva.pro.
+
+---
+
 # v2.0.0 (2026-11-04) — Python import name follows the amv-aichain package name
 
 ### Changed

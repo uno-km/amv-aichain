@@ -4,7 +4,7 @@ from setuptools import setup, find_packages
 
 setup(
     name="amv-aichain",
-    version="2.0.2",
+    version="2.0.3",
     description="Ultra-lightweight Zero-Dependency AI chaining & agent framework for Termux, Android and Edge computing.",
     long_description=open("README.md", encoding="utf-8").read() if open("README.md", encoding="utf-8") else "",
     long_description_content_type="text/markdown",

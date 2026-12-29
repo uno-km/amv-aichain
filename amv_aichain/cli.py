@@ -204,7 +204,7 @@ def cmd_info() -> None:
     print("- Native Tools    : battery, sensor, gps, vibrate, notification, tts, shell")
     print("- Ecosystem Hooks : amv-bitnet, amv-stt, amv-diffusion, amv-playwright, amv-train, amv-tts, amv-vision")
     print("- Model Registry  : " + ", ".join(MODELS_REGISTRY.keys()))
-    print("- Documentation   : https://uno-km.vercel.app/lib/aichain/")
+    print("- Documentation   : https://ameva.pro/lib/aichain/")
     print("=" * 75)
 
 def download_verified_model(model_name: str, force: bool = False) -> str:
