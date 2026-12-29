@@ -11,6 +11,8 @@ Zero external heavy dependencies - Pure Python 3.10+ standard library.
 
 from __future__ import annotations
 import json
+import time
+import socket
 import threading
 import urllib.parse
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
@@ -45,6 +47,25 @@ def is_allowed_loopback_origin(origin: str) -> bool:
 class _AgentRequestHandler(BaseHTTPRequestHandler):
     server: AgentServer  # type: ignore
     timeout = 60  # seconds without a byte from the client; otherwise it holds its thread for ever
+    unread_body = False  # a request was refused before its body was read
+
+    def finish(self) -> None:
+        if self.unread_body:
+            self._let_the_client_read_the_answer()
+        super().finish()
+
+    def _let_the_client_read_the_answer(self) -> None:
+        """Closing with unread bytes resets the connection, and the client loses the answer (RFC 9112, 9.6)."""
+        end = time.monotonic() + 2.0
+        try:
+            self.wfile.flush()
+            self.connection.shutdown(socket.SHUT_WR)
+            while (left := end - time.monotonic()) > 0:
+                self.connection.settimeout(left)
+                if not self.connection.recv(65536):
+                    return
+        except OSError:  # the client is gone
+            return
 
     def do_OPTIONS(self) -> None:
         self.send_response(200)
@@ -147,6 +168,7 @@ class _AgentRequestHandler(BaseHTTPRequestHandler):
         self.wfile.write(json.dumps({"error": f"Endpoint {path} not found."}).encode("utf-8"))
 
     def do_POST(self) -> None:
+        self.unread_body = True
         if not self._check_auth():
             return
 
@@ -185,6 +207,7 @@ class _AgentRequestHandler(BaseHTTPRequestHandler):
 
         try:
             body_bytes = self.rfile.read(content_length) if content_length > 0 else b"{}"
+            self.unread_body = False
         except TimeoutError:  # the client stopped sending
             self.close_connection = True
             return

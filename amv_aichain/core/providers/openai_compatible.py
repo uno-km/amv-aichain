@@ -48,7 +48,7 @@ class OpenAICompatibleChat(BaseChatModel):
         response_format: Optional[Dict[str, Any]] = None,
         grammar: Optional[str] = None,
         extra_body: Optional[Dict[str, Any]] = None,
-        timeout: float = 60.0
+        timeout: float = 600.0  # for the whole answer: a phone makes about 5 tokens/s
     ):
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
@@ -151,7 +151,12 @@ class OpenAICompatibleChat(BaseChatModel):
             err_body = ex.read().decode("utf-8", errors="replace")
             raise RuntimeError(f"HTTP {ex.code} from local LLM provider: {err_body}")
         except Exception as ex:
-            raise RuntimeError(f"Failed to connect to local LLM at {url}: {str(ex)}")
+            raise RuntimeError(self._failure("Failed to connect to local LLM", url, ex)) from ex
+
+    def _failure(self, what: str, url: str, ex: Exception) -> str:
+        if isinstance(ex, TimeoutError) or isinstance(getattr(ex, "reason", None), TimeoutError):
+            return f"No complete answer from {url} within {self.timeout:g} seconds."
+        return f"{what} at {url}: {str(ex)}"
 
     async def agenerate(self, messages: List[Message]) -> GenerationResult:
         return await asyncio.to_thread(self.generate, messages)
@@ -194,7 +199,7 @@ class OpenAICompatibleChat(BaseChatModel):
                         except json.JSONDecodeError:
                             continue
         except Exception as ex:
-            raise RuntimeError(f"Streaming error from local LLM at {url}: {str(ex)}")
+            raise RuntimeError(self._failure("Streaming error from local LLM", url, ex)) from ex
 
     async def astream(self, input_data: Union[str, List[Message], Dict[str, Any]]) -> AsyncIterator[StreamChunk]:
         for chunk in await asyncio.to_thread(lambda: list(self.stream(input_data))):

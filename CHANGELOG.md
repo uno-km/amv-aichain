@@ -13,11 +13,12 @@
 - The tools for the other packages (bitnet, stt, diffusion, playwright) call commands that exist; every call failed before. A wrong audio path is an error and no longer starts a recording of the microphone. Results go to the temporary folder of the system instead of `/tmp`, which Termux does not have, and slow engines get enough time.
 - Node.js device tools report an error when vibration, notification or speech did not happen (they answered `mock_success`), and the shell tool runs only the commands of the fixed list that the Python package has; it ran anything. In Python, notification and speech no longer report success after a failure.
 - `LocalAgent(endpoint=...)` uses that address; it was ignored.
-- `serve`: 50 clients at once are answered (connections were dropped), an API key or header with other than ASCII characters works, clients that stop sending are dropped, and a port in use is a message instead of a traceback.
+- `serve`: 50 clients at once are answered (connections were dropped), an API key or header with other than ASCII characters works, clients that stop sending are dropped, a refused request always gets its answer (401 or 413 could arrive as a reset connection), and a port in use is a message instead of a traceback.
 - Node.js `serve()`: a failing stream or an invalid address in one request ended the whole program. Both get an error answer.
 - `run`: the server ends with the program also when the terminal closes, after `kill` and after a crash; it stayed in memory before. Ctrl+C ends with a short message and exit code 130, and an interrupted download leaves no partial file.
 - `run` says so when another program uses port 8080, and it looks for the engine before it downloads a model.
 - `run` asks the model without device tools, and an agent without tools no longer sends the tool format: small models answered plain questions with a tool call.
+- An answer may take 10 minutes instead of one; longer answers were lost on a phone, and the message spoke of a failed connection.
 - `run --replace` and `stop` end the server that another `run` started, also when `llama-server` is a start script; they did not find it before.
 - The README examples run on any phone; they needed the Termux:API app before.
 - `setup` really loads the modules that it reports as working, and no longer claims a battery fallback.

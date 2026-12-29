@@ -22,7 +22,7 @@ class BitNetChat(OpenAICompatibleChat):
         model: str = "bitnet-b1.58-3b",
         temperature: float = 0.1,
         max_tokens: int = 256,
-        timeout: float = 60.0
+        timeout: float = 600.0
     ):
         super().__init__(
             base_url=base_url,

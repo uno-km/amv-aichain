@@ -5,6 +5,7 @@ import http.client
 import json
 import socket
 import threading
+import time
 
 import pytest
 
@@ -35,6 +36,17 @@ def _post(server, token):
 def test_key_with_other_than_ascii_characters(server):
     assert _post(server, "wröng") == 401
     assert _post(server, "schlüssel") == 200
+
+
+def test_a_refused_request_gets_its_answer_although_the_body_was_not_read(server):
+    """The body is large and arrives late, so without care the connection is reset before the 401."""
+    for _ in range(5):
+        with socket.create_connection(("127.0.0.1", server.server_address[1]), timeout=10) as client:
+            client.sendall(b"POST /invoke HTTP/1.1\r\nHost: x\r\nContent-Length: 300000\r\n\r\n")
+            time.sleep(0.05)
+            client.sendall(b"x" * 300000)
+            time.sleep(0.05)
+            assert client.recv(100).startswith(b"HTTP/1.0 401")
 
 
 def test_fifty_clients_at_once(server):

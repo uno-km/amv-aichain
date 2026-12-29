@@ -500,3 +500,21 @@ def test_replace_ends_the_server_of_another_run(tmp_path):
         for program in programs:
             program.kill()
             program.wait()
+
+
+def test_a_slow_answer_is_not_called_a_connection_failure():
+    """An answer of 300 tokens takes a phone longer than a minute; that was the limit before."""
+    import socket
+    from amv_aichain import OpenAICompatibleChat
+    from amv_aichain.core.providers.bitnet import BitNetChat
+
+    assert OpenAICompatibleChat().timeout == BitNetChat().timeout == 600.0
+    with socket.create_server(("127.0.0.1", 0)) as silent:
+        url = f"http://127.0.0.1:{silent.getsockname()[1]}/v1"
+        chat = OpenAICompatibleChat(base_url=url, timeout=0.3)
+        with pytest.raises(RuntimeError, match="No complete answer from .* within 0.3 seconds"):
+            chat.invoke("hello")
+        with pytest.raises(RuntimeError, match="No complete answer"):
+            list(chat.stream("hello"))
+    with pytest.raises(RuntimeError, match="Failed to connect"):
+        OpenAICompatibleChat(base_url=url).invoke("hello")
