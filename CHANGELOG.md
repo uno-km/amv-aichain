@@ -21,6 +21,15 @@
 - `run` asks the model without device tools, and an agent without tools no longer sends the tool format: small models answered plain questions with a tool call.
 - An answer may take 10 minutes instead of one; longer answers were lost on a phone, and the message spoke of a failed connection.
 - `run --replace` and `stop` end the server that another `run` started, also when `llama-server` is a start script; they did not find it before.
+- The chat of `run` remembers the conversation; every message was answered without the earlier ones. The oldest messages are left out, with a note, when they no longer fit.
+- `run` uses a server that `amv-llama serve` started with the same model file. It refused it, because that server names its model otherwise; the checksum decides now.
+- `serve --endpoint URL` answers with a model server. The command had no model at all: it returned the input, without saying so. Without `--endpoint` it still does, and says it.
+- `from amv_aichain import AgentServer, serve` gives a `serve` that can be called; it was the module of that name.
+- `LocalAgent.local(name)` no longer takes another model from `~/models` when the named one is missing.
+- `serve`: input that a chain cannot use gets status 400, also for `/stream`; it was 500, or 200 with the error in the stream.
+- A model may take 300 seconds to load instead of 30.
+- The speech tool recognises the spoken language, or takes one (`language`). It assumed Korean.
+- `stop` says what happened when a record fits no running server, instead of "Quarantined unverifiable lock files".
 - The README examples run on any phone; they needed the Termux:API app before.
 - `setup` really loads the modules that it reports as working, and no longer claims a battery fallback.
 - Node.js: a prompt template followed by a chat model works (`messages.map is not a function` before), so the README example runs.

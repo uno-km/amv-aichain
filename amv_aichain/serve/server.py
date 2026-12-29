@@ -10,6 +10,7 @@ Zero external heavy dependencies - Pure Python 3.10+ standard library.
 """
 
 from __future__ import annotations
+import itertools
 import json
 import time
 import socket
@@ -19,6 +20,7 @@ from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 from typing import Any, Dict, List, Optional, Sequence, Union
 from amv_aichain import __version__
 from amv_aichain.core.base import Runnable
+from amv_aichain.core.prompt import InvalidInputError
 from amv_aichain.core.schema import Message, AIMessage, GenerationResult, StreamChunk
 from amv_aichain.serve.dashboard import DASHBOARD_HTML
 
@@ -238,13 +240,15 @@ class _AgentRequestHandler(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(res_bytes)
             except Exception as ex:
-                self.send_response(500)
-                self._send_cors_headers()
-                self.send_header("Content-Type", "application/json")
-                self.end_headers()
-                self.wfile.write(json.dumps({"error": str(ex)}).encode("utf-8"))
+                self._send_failure(ex)
 
         elif path in (f"{prefix}/stream", "/stream", "/api/stream", "/v1/stream", "/v1/agent/stream", "/agent/stream"):
+            try:  # the first piece comes before the headers, so an early failure is an ordinary error answer
+                chunks = iter(self.server.runnable.stream(input_data))
+                first = list(itertools.islice(chunks, 1))
+            except Exception as ex:
+                self._send_failure(ex)
+                return
             try:
                 self.send_response(200)
                 self._send_cors_headers()
@@ -253,7 +257,7 @@ class _AgentRequestHandler(BaseHTTPRequestHandler):
                 self.send_header("Connection", "close")
                 self.end_headers()
 
-                for chunk in self.server.runnable.stream(input_data):
+                for chunk in itertools.chain(first, chunks):
                     chunk_serialized = self._serialize_output(chunk)
                     data_line = f"data: {json.dumps(chunk_serialized, ensure_ascii=False)}\n\n"
                     self.wfile.write(data_line.encode("utf-8"))
@@ -273,6 +277,15 @@ class _AgentRequestHandler(BaseHTTPRequestHandler):
             self.send_header("Content-Type", "application/json")
             self.end_headers()
             self.wfile.write(json.dumps({"error": f"Path {path} not recognized."}).encode("utf-8"))
+
+    def _send_failure(self, ex: Exception) -> None:
+        """400 when the input was unusable, 500 when the chain failed."""
+        text = str(ex.args[0]) if isinstance(ex, KeyError) and ex.args else str(ex)
+        self.send_response(400 if isinstance(ex, InvalidInputError) else 500)
+        self._send_cors_headers()
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(json.dumps({"error": text}, ensure_ascii=False).encode("utf-8"))
 
     def _serialize_output(self, output: Any) -> Any:
         if isinstance(output, (AIMessage, Message)):

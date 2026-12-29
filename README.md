@@ -45,6 +45,11 @@ answer = chain.invoke({"topic": "a neural network"})
 print(answer)
 ```
 
+A web page and an API in front of a model server (`amv-llama serve`, or any OpenAI-compatible one):
+```bash
+amv-aichain serve --endpoint http://127.0.0.1:8080 --port 8090
+```
+
 ### Node.js / TypeScript (npm)
 ```bash
 npm install amv-aichain

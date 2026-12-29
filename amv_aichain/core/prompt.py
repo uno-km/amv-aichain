@@ -16,6 +16,18 @@ from amv_aichain.core.schema import Message, HumanMessage, AIMessage, SystemMess
 
 _VAR_REGEX = re.compile(r"(?<!\{)\{([a-zA-Z0-9_]+)\}(?!\})")
 
+class InvalidInputError(Exception):
+    """The caller gave something that a chain cannot use. A server answers it with status 400."""
+
+
+class MissingPromptVariableError(InvalidInputError, KeyError):
+    pass
+
+
+class PromptInputTypeError(InvalidInputError, ValueError):
+    pass
+
+
 class PromptTemplate(Runnable):
     """Zero-dependency string prompt template supporting named variable formatting."""
 
@@ -47,7 +59,7 @@ class PromptTemplate(Runnable):
         merged = {**self.partial_variables, **kwargs}
         missing = [v for v in self.input_variables if v not in merged]
         if missing:
-            raise KeyError(f"Missing required prompt variables: {missing}")
+            raise MissingPromptVariableError(f"Missing required prompt variables: {missing}")
         
         # Safe format handling literal {{ and }}
         res = self.template
@@ -78,7 +90,7 @@ class PromptTemplate(Runnable):
             return self.format(input=input_data)
         elif isinstance(input_data, dict):
             return self.format(**input_data)
-        raise ValueError(f"PromptTemplate expects dict or string input, got: {type(input_data)}")
+        raise PromptInputTypeError(f"PromptTemplate expects dict or string input, got: {type(input_data)}")
 
 class ChatPromptTemplate(Runnable):
     """Zero-dependency Chat Prompt formatter assembling lists of Message objects."""
@@ -125,4 +137,4 @@ class ChatPromptTemplate(Runnable):
             return self.format_messages(input=input_data)
         elif isinstance(input_data, dict):
             return self.format_messages(**input_data)
-        raise ValueError(f"ChatPromptTemplate expects dict or string input, got: {type(input_data)}")
+        raise PromptInputTypeError(f"ChatPromptTemplate expects dict or string input, got: {type(input_data)}")

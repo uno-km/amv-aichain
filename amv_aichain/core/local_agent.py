@@ -459,9 +459,9 @@ class LocalAgent:
         candidate_paths = [
             models_dir / f"{model}.gguf",
             models_dir / f"{model}-instruct-q4_k_m.gguf",
-            models_dir / f"Qwen2.5-1.5B-Instruct-Q4_K_M.gguf",
-            models_dir / f"Llama-3.2-3B-Instruct-Q4_K_M.gguf",
-            Path(model)
+            Path(model),
+            # The same model with other capitals or another quantization, never another model
+            *sorted(p for p in models_dir.glob("*.gguf") if p.name.lower().startswith((f"{model.lower()}-", f"{model.lower()}."))),
         ]
         resolved_path = None
         for p in candidate_paths:

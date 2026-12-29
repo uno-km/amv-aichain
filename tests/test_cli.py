@@ -50,7 +50,7 @@ def test_cmd_stop_stale_pid_does_not_kill_unrelated_process(tmp_path, monkeypatc
     from amv_aichain.cli import cmd_stop
     cmd_stop()
     out = capsys.readouterr().out
-    assert "Quarantined unverifiable lock files" in out
+    assert "Nothing was stopped" in out
     assert not lock_file.exists()
 
 def test_cmd_stop_live_unrelated_process_is_never_killed(tmp_path, monkeypatch, capsys):
@@ -66,7 +66,7 @@ def test_cmd_stop_live_unrelated_process_is_never_killed(tmp_path, monkeypatch, 
     from amv_aichain.cli import cmd_stop
     cmd_stop()
     out = capsys.readouterr().out
-    assert "Quarantined unverifiable lock files" in out
+    assert "Nothing was stopped" in out
     # Current test runner must still be alive!
     assert os.getpid() == current_pid
 
@@ -518,3 +518,61 @@ def test_a_slow_answer_is_not_called_a_connection_failure():
             list(chat.stream("hello"))
     with pytest.raises(RuntimeError, match="Failed to connect"):
         OpenAICompatibleChat(base_url=url).invoke("hello")
+
+
+def test_the_chat_remembers_and_leaves_out_what_no_longer_fits(monkeypatch, tmp_path, capsys):
+    from amv_aichain import cli
+
+    seen = []
+
+    def answer(self, given):
+        seen.append([(m.role, m.content) for m in given["messages"]])
+        return "answer %d" % len(seen)
+
+    model, _ = _runnable(monkeypatch, tmp_path, answer)
+    lines = iter(["I am Mina.", "Who am I?", "가" * 1380, "and now?", "exit"])
+    monkeypatch.setattr("builtins.input", lambda *a: next(lines))
+    cli.cmd_run(model)
+    assert seen[1] == [("user", "I am Mina."), ("assistant", "answer 1"), ("user", "Who am I?")]
+    assert seen[2] == [("user", "가" * 1380)] and seen[3] == [("user", "and now?")]
+    assert capsys.readouterr().out.count("no longer fit") == 2
+
+
+def test_run_joins_a_server_with_the_same_file_under_another_name(monkeypatch, tmp_path, capsys):
+    import hashlib
+    from amv_aichain import cli
+    from amv_aichain.core import local_agent
+
+    model, calls = _runnable(monkeypatch, tmp_path, lambda self, given: "hi")
+    monkeypatch.setattr("builtins.input", lambda *a: "exit")
+    loaded = {"sha": hashlib.sha256(b"GGUF").hexdigest()}
+
+    def verify(expected_model_id=None, expected_model_sha256=None, **kwargs):
+        if expected_model_id or expected_model_sha256 != loaded["sha"]:
+            raise local_agent.ModelIdentityMismatchError("another name")
+
+    monkeypatch.setattr(local_agent.ServerIdentityVerifier, "verify", staticmethod(verify))
+    cli.cmd_run(model)
+    assert calls == [] and "Connected to existing local server" in capsys.readouterr().out
+    loaded["sha"] = "another file"
+    with pytest.raises(SystemExit):
+        cli.cmd_run(model)
+
+
+def test_a_missing_model_is_never_replaced_by_another_one(monkeypatch, tmp_path):
+    from amv_aichain.core import local_agent
+
+    models = tmp_path / "models"
+    models.mkdir()
+    for name in ("Qwen2.5-1.5B-Instruct-Q4_K_M.gguf", "other-1b-q4.gguf"):
+        (models / name).write_bytes(b"GGUF")
+    monkeypatch.setattr(local_agent.Path, "home", classmethod(lambda cls: tmp_path))
+
+    def nothing(**kwargs):
+        raise local_agent.ServerConnectionRefusedError("nothing there")
+
+    monkeypatch.setattr(local_agent.ServerIdentityVerifier, "verify", staticmethod(nothing))
+    monkeypatch.setattr(local_agent.LocalAgent, "create", classmethod(lambda cls, **kw: kw["model_path"]))
+    assert local_agent.LocalAgent.local("qwen2.5-1.5b").endswith("Qwen2.5-1.5B-Instruct-Q4_K_M.gguf")
+    with pytest.raises(FileNotFoundError):
+        local_agent.LocalAgent.local("gemma-2b")

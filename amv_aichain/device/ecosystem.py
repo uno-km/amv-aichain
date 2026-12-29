@@ -88,12 +88,13 @@ def infer_bitnet_llm(prompt: str, max_tokens: int = 128) -> str:
         "type": "object",
         "properties": {
             "audio_path": {"type": "string", "description": "Optional WAV audio file path (if omitted, captures microphone)"},
-            "duration_sec": {"type": "integer", "description": "Recording duration in seconds (default: 5)"}
+            "duration_sec": {"type": "integer", "description": "Recording duration in seconds (default: 5)"},
+            "language": {"type": "string", "description": "Spoken language as a two-letter code, for example 'en' or 'ko' (default: detected)"}
         },
         "required": []
     }
 )
-def transcribe_speech(audio_path: Optional[str] = None, duration_sec: int = 5) -> str:
+def transcribe_speech(audio_path: Optional[str] = None, duration_sec: int = 5, language: str = "auto") -> str:
     """Invokes amv-stt CLI or returns explicit error status."""
     stt_bin = shutil.which("amv-stt")
     if not stt_bin:
@@ -106,11 +107,11 @@ def transcribe_speech(audio_path: Optional[str] = None, duration_sec: int = 5) -
         # A wrong path is an error. It must not turn into a recording of the room.
         if not os.path.isfile(audio_path):
             return json.dumps({"error": "AUDIO_FILE_NOT_FOUND", "message": f"No such audio file: {audio_path}"})
-        cmd = [stt_bin, "transcribe", "--", audio_path]
+        cmd = [stt_bin, "transcribe", f"--lang={language}", "--", audio_path]
     else:
         if int(duration_sec) <= 0:
             return json.dumps({"error": "INVALID_DURATION", "message": "duration_sec must be greater than 0."})
-        cmd = [stt_bin, "listen", "--duration", str(int(duration_sec))]
+        cmd = [stt_bin, "listen", f"--lang={language}", "--duration", str(int(duration_sec))]
 
     try:
         return _safe_exec(cmd, timeout=1800.0 if audio_path else float(duration_sec + 300))

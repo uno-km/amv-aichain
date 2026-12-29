@@ -141,7 +141,7 @@ class ConnectConfig:
 class ManagedConfig:
     """Configuration for SDK-supervised child server processes."""
     idle_timeout_seconds: float = 300.0
-    startup_timeout_seconds: float = 30.0
+    startup_timeout_seconds: float = 300.0  # loading a large model from the storage of a phone takes minutes
     max_restarts: int = 2
     loopback_only: bool = True
     orphan_lease_timeout_seconds: float = 45.0

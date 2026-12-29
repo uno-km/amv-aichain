@@ -20,12 +20,14 @@ import signal
 import socket
 import tempfile
 import argparse
+import hashlib
 import contextlib
 import subprocess
 import threading
 import urllib.request
 from pathlib import Path
 from typing import Any, Dict, List, Optional
+from amv_aichain.core.base import Runnable
 from amv_aichain import __version__, serve, PromptTemplate, LocalServerConfig, LlamaCppServer, LocalServerManager
 
 # The revision is pinned, so file and checksum stay a pair. Checksums: LFS object ids of that revision.
@@ -401,7 +403,7 @@ def cmd_stop() -> None:
     if stopped:
         print("✓ Local model server stopped successfully.")
     elif quarantined:
-        print("✓ Quarantined unverifiable lock files (process termination prevented to preserve safety).")
+        print("Nothing was stopped: the record of an earlier server fits no running server of amv-aichain. It was put aside.")
     else:
         print("No active managed server found to stop.")
 
@@ -448,6 +450,39 @@ def cmd_run(model_name: str, replace: bool = False) -> None:
             for server in started:
                 server.stop()
                 record.unlink(missing_ok=True)
+
+
+def _what_fits(history: List[Any], question: str, tokens: int = 1400) -> List[Any]:
+    """The latest exchanges that fit into the context (2048 tokens) next to the question and an answer of 512.
+
+    The number of tokens is estimated: four ASCII characters or one other character for each.
+    """
+    def size(text: str) -> int:
+        plain = sum(c < "\x80" for c in text)
+        return plain // 4 + len(text) - plain + 8
+
+    left, start = tokens - size(question), len(history)
+    while start >= 2:
+        left -= size(history[start - 1].content) + size(history[start - 2].content)
+        if left < 0:
+            break
+        start -= 2
+    return history[start:]
+
+
+def _same_file(endpoint: str, model_file: str) -> bool:
+    """Whether a server that names its model otherwise (amv-llama does) has loaded this very file."""
+    from amv_aichain.core.local_agent import LocalAgentError, ServerIdentityVerifier
+    digest = hashlib.sha256()
+    with open(model_file, "rb") as file:
+        while block := file.read(1 << 20):
+            digest.update(block)
+    try:
+        ServerIdentityVerifier.verify(endpoint_url=endpoint, timeout_seconds=5.0, expected_service="llama-server",
+                                      expected_model_sha256=digest.hexdigest())
+        return True
+    except LocalAgentError:
+        return False
 
 
 def _run_session(model_name: str, replace: bool, started: List[LocalServerManager], record: Path) -> None:
@@ -512,7 +547,7 @@ def _run_session(model_name: str, replace: bool, started: List[LocalServerManage
     except ServerConnectionRefusedError:
         server_alive = False
     except (ServerProtocolMismatchError, ModelIdentityMismatchError) as exc:
-        if not replace:
+        if not replace and not (isinstance(exc, ModelIdentityMismatchError) and _same_file(endpoint, model_file)):
             print(f"[-] Port 8080 is occupied by an incompatible server: {str(exc)}")
             print("    Hint: --replace ends a server that amv-aichain started and starts the requested model.")
             sys.exit(1)
@@ -570,6 +605,8 @@ def _run_session(model_name: str, replace: bool, started: List[LocalServerManage
             sys.exit(1)
 
     # Interactive Chat Session
+    from amv_aichain.core.schema import AIMessage, HumanMessage
+    history: List[Any] = []
     # Without device tools: small models answer a plain question with a tool call instead of a sentence.
     from amv_aichain import LocalAgent
     agent = LocalAgent(endpoint=endpoint)
@@ -586,7 +623,13 @@ def _run_session(model_name: str, replace: bool, started: List[LocalServerManage
             break
         print("[AI]  ... thinking ...", end="\r")
         try:
-            response = agent.run(user_input)
+            asked = HumanMessage(user_input)
+            earlier = _what_fits(history, user_input)
+            if len(earlier) < len(history):
+                print("      (The oldest messages no longer fit and are left out.)")
+                history = earlier
+            response = agent.run({"messages": [*history, asked]})
+            history += [asked, AIMessage(response)]
             print(f"[AI]  {response}")
         except Exception as ex:
             print(f"[-] Error: {str(ex)}")
@@ -595,7 +638,35 @@ def _run_session(model_name: str, replace: bool, started: List[LocalServerManage
     else:
         print("\nSession ended. The server was running before and stays on.")
 
-def cmd_serve(port: int, host: str, api_key: Optional[str] = None, allow_insecure_network: bool = False) -> None:
+class _ServedModel(Runnable):
+    """A model server as a chain for 'serve': takes a text or {"messages": [{"role": ..., "content": ...}]}."""
+
+    def __init__(self, endpoint: str):
+        from amv_aichain.core.providers.openai_compatible import OpenAICompatibleChat
+        base = endpoint.rstrip("/")
+        self.model = OpenAICompatibleChat(base_url=base if base.endswith("/v1") else base + "/v1")
+
+    @staticmethod
+    def _messages(given: Any) -> List[Any]:
+        from amv_aichain.core.prompt import PromptInputTypeError
+        from amv_aichain.core.schema import HumanMessage, Message
+        if isinstance(given, str) and given.strip():
+            return [HumanMessage(given)]
+        messages = given.get("messages") if isinstance(given, dict) else None
+        if not messages or not isinstance(messages, list) or not all(
+                isinstance(m, dict) and isinstance(m.get("role"), str) and isinstance(m.get("content"), str) for m in messages):
+            raise PromptInputTypeError("The input must be a text or {\"messages\": [{\"role\": \"user\", \"content\": \"...\"}]}.")
+        return [Message(role=m["role"], content=m["content"]) for m in messages]
+
+    def invoke(self, input_data: Any, **kwargs: Any) -> Any:
+        return self.model.generate(self._messages(input_data))
+
+    def stream(self, input_data: Any, **kwargs: Any) -> Any:
+        return self.model.stream(self._messages(input_data))
+
+
+def cmd_serve(port: int, host: str, api_key: Optional[str] = None, allow_insecure_network: bool = False,
+              endpoint: Optional[str] = None) -> None:
     """Launches instant 1-line agent server with Live Web Dashboard."""
     if host not in {"127.0.0.1", "localhost", "::1"}:
         if not api_key and not allow_insecure_network:
@@ -604,8 +675,13 @@ def cmd_serve(port: int, host: str, api_key: Optional[str] = None, allow_insecur
         if not api_key and allow_insecure_network:
             print(f"[SECURITY WARNING] Server bound to external host '{host}' without authentication!")
 
-    prompt = PromptTemplate.from_template("Edge Task: {input}")
-    chain = prompt | (lambda s: f"amv-aichain processed: {s}")
+    if endpoint:
+        chain: Any = _ServedModel(endpoint)
+        print(f"[*] Answers come from the model server at {endpoint}")
+    else:
+        chain = PromptTemplate.from_template("Demo without a model. Your input was: {input}") | (lambda s: s)
+        print("[!] No model: this server only returns your input. To answer with a model, start one "
+              "(for example 'amv-llama serve <model>') and add: --endpoint http://127.0.0.1:8080 --port 8090")
     try:
         serve(chain, host=host, port=port, api_key=api_key, block=True)
     except (OSError, OverflowError) as ex:
@@ -657,6 +733,8 @@ def main() -> None:
     serve_parser.add_argument("--api-key", type=str, default=None, help="Bearer token for HTTP API authorization")
     serve_parser.add_argument("--allow-insecure-network", action="store_true", help="Allow unauthenticated external network binding")
 
+    serve_parser.add_argument("--endpoint", default=None, metavar="URL", help="Model server that answers, for example http://127.0.0.1:8080. Without it the server only returns your input")
+
     args = parser.parse_args()
     try:
         _dispatch(args, parser)
@@ -683,7 +761,8 @@ def _dispatch(args: argparse.Namespace, parser: argparse.ArgumentParser) -> None
     elif args.command == "pull":
         cmd_pull(args.model)
     elif args.command == "serve":
-        cmd_serve(args.port, args.host, api_key=args.api_key, allow_insecure_network=args.allow_insecure_network)
+        cmd_serve(args.port, args.host, api_key=args.api_key, allow_insecure_network=args.allow_insecure_network,
+                  endpoint=args.endpoint)
     else:
         parser.print_help()
 

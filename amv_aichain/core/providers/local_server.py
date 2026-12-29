@@ -202,7 +202,7 @@ class LocalServerManager:
 
 
 
-    def start(self, wait_ready: bool = True, timeout: float = 30.0, end_with_program: bool = False) -> bool:
+    def start(self, wait_ready: bool = True, timeout: float = 300.0, end_with_program: bool = False) -> bool:
         """Starts the server process in background and waits for health.
 
         end_with_program: the server also ends when this program is killed (see _end_with_this_program).
@@ -244,7 +244,7 @@ class LocalServerManager:
 
 
 
-    def wait_until_ready(self, timeout: float = 30.0) -> bool:
+    def wait_until_ready(self, timeout: float = 300.0) -> bool:
         """Polls health until the model is fully loaded into memory."""
         t0 = time.time()
         while time.time() - t0 < timeout:
@@ -291,7 +291,7 @@ class LocalServerManager:
         binary_name: str = "llama-server",
         temperature: float = 0.1,
         max_tokens: int = 256,
-        timeout: float = 30.0
+        timeout: float = 300.0  # loading a large model from the storage of a phone takes minutes
     ):
         """One-touch launcher that spins up a local server and returns a connected OpenAICompatibleChat client."""
         from amv_aichain.core.providers.openai_compatible import OpenAICompatibleChat

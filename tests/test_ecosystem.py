@@ -18,6 +18,12 @@ from amv_aichain.device.ecosystem import (
     get_ecosystem_tools
 )
 
+@pytest.fixture(autouse=True)
+def nothing_installed(monkeypatch):
+    """These tests must never start a real program: one would make a picture, another record the microphone."""
+    monkeypatch.setattr("amv_aichain.device.ecosystem.shutil.which", lambda name: None)
+
+
 def test_infer_bitnet_llm():
     res = infer_bitnet_llm(prompt="Hello", max_tokens=10)
     assert isinstance(res, str) and len(res) > 0
@@ -116,8 +122,8 @@ def test_tools_use_the_commands_of_the_packages(commands, tmp_path):
     browse_web_headless(url="https://example.com", query="h1")
     assert commands == [
         ["amv-bitnet", "run", "--prompt=-n 5", "--n-predict", "7"],
-        ["amv-stt", "transcribe", "--", str(audio)],
-        ["amv-stt", "listen", "--duration", "2"],
+        ["amv-stt", "transcribe", "--lang=auto", "--", str(audio)],
+        ["amv-stt", "listen", "--lang=auto", "--duration", "2"],
         ["amv-diffusion", "generate", "--output=o.png", "--", "--help"],
         ["amv-playwright", "crawl", "--selector=h1", "--", "https://example.com"],
     ]
