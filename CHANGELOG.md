@@ -7,6 +7,8 @@
 - None of the four listed models could be used: two checksums were wrong and two repositories are not public. The list now has `qwen-2.5-0.5b`, `qwen-2.5-1.5b`, `llama-3.2-3b` and `bge-small` (embeddings), each with a pinned revision and its real checksum. `bitnet-3b` and `bge-micro` are gone.
 - `pull` and `run` end with exit code 1 when they fail (0 before).
 - `amv-aichain install llamacpp` installs the engine that `run` needs; the old hint installed something else.
+- `run` starts the engine of `amv-llamacpp`. It passed options that this engine does not know (`--ubatch`, `-fa` without a value), so the server ended at once.
+- The engine gets as many threads as Android gives cores to Termux, at most 4. It got one less than the phone has, which more than halved the speed in the background.
 - `run <path>` accepts paths with capital letters, and the server that `run` started ends with the session. Before, it kept running and `stop` did not find it.
 - The tools for the other packages (bitnet, stt, diffusion, playwright) call commands that exist; every call failed before. A wrong audio path is an error and no longer starts a recording of the microphone. Results go to the temporary folder of the system instead of `/tmp`, which Termux does not have, and slow engines get enough time.
 - Node.js device tools report an error when vibration, notification or speech did not happen (they answered `mock_success`), and the shell tool runs only the commands of the fixed list that the Python package has; it ran anything. In Python, notification and speech no longer report success after a failure.

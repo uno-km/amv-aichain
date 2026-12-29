@@ -20,13 +20,26 @@ import urllib.request
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+def _default_threads() -> int:
+    """At most 4, and never more than the cores that this process may use.
+
+    Android gives Termux in the background only a few of them, often 3 of 8. Measured on such a phone
+    with qwen2.5-0.5b: 7 threads 2.2 tokens/s, 3 threads 5.2.
+    """
+    try:
+        cores = len(os.sched_getaffinity(0))
+    except AttributeError:  # not Linux or Android
+        cores = os.cpu_count() or 4
+    return max(1, min(cores, 4))
+
+
 @dataclass
 class LocalServerConfig:
     """Comprehensive hardware & engine tuning configuration for local LLM servers."""
     model_path: str
     host: str = "127.0.0.1"
     port: int = 8080
-    threads: int = field(default_factory=lambda: max(1, (os.cpu_count() or 4) - 1))
+    threads: int = field(default_factory=_default_threads)
     n_ctx: int = 2048
     n_batch: int = 512
     n_ubatch: int = 256
@@ -113,12 +126,12 @@ class LocalServerManager:
             "-t", str(self.config.threads),
             "-c", str(self.config.n_ctx),
             "-b", str(self.config.n_batch),
-            "--ubatch", str(self.config.n_ubatch),
+            "--ubatch-size", str(self.config.n_ubatch),
         ]
         if self.config.n_gpu_layers > 0:
             args.extend(["-ngl", str(self.config.n_gpu_layers)])
         if self.config.flash_attn:
-            args.append("-fa")
+            args.extend(["-fa", "on"])
         if self.config.cache_type_k != "f16":
             args.extend(["-ctk", self.config.cache_type_k])
         if self.config.cache_type_v != "f16":
@@ -246,7 +259,7 @@ class LocalServerManager:
     ):
         """One-touch launcher that spins up a local server and returns a connected OpenAICompatibleChat client."""
         from amv_aichain.core.providers.openai_compatible import OpenAICompatibleChat
-        actual_threads = threads or max(1, (os.cpu_count() or 4) - 1)
+        actual_threads = threads or _default_threads()
         config = LocalServerConfig(
             model_path=model_path,
             host=host,

@@ -484,7 +484,7 @@ def cmd_run(model_name: str, replace: bool = False) -> None:
         mgr = LocalServerManager(cfg)
         try:
             print("[*] Starting local server engine...")
-            mgr.start(wait_ready=True, timeout=30.0)
+            mgr.start(wait_ready=True, timeout=120.0)  # loading a model takes a phone up to a minute
 
             # Post-Spawn Verification: Ensure newly started instance strictly satisfies identity contract
             ServerIdentityVerifier.verify(

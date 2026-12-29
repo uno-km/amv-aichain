@@ -913,8 +913,8 @@ class LocalAgent:
             server_mgr: Optional[Any] = None
             proc: Optional[subprocess.Popen] = None
             try:
-                actual_threads = m_cfg.threads or max(1, (os.cpu_count() or 4) - 1)
-                from amv_aichain.core.providers.local_server import LocalServerManager, LocalServerConfig
+                from amv_aichain.core.providers.local_server import LocalServerManager, LocalServerConfig, _default_threads
+                actual_threads = m_cfg.threads or _default_threads()
                 srv_cfg = LocalServerConfig(
                     model_path=model_path,
                     host="127.0.0.1",

@@ -58,7 +58,9 @@ def test_local_server_config_cli_builder():
     assert "-t" in cli_args and "4" in cli_args
     assert "-c" in cli_args and "4096" in cli_args
     assert "-ngl" in cli_args and "33" in cli_args
-    assert "-fa" in cli_args
+    # The names of llama.cpp b8471, the engine of amv-llamacpp; it refuses unknown options
+    assert cli_args[cli_args.index("--ubatch-size") + 1] == "256"
+    assert cli_args[cli_args.index("-fa") + 1] == "on"
     assert "-ctk" in cli_args and "q8_0" in cli_args
     assert "-ctv" in cli_args and "q8_0" in cli_args
     assert "--mlock" in cli_args
@@ -76,3 +78,9 @@ def test_bitnet_server_cli_builder():
     cli_args = server.build_cli_args()
     assert "-m" in cli_args
     assert "-t" in cli_args and "6" in cli_args
+
+def test_threads_follow_the_cores_of_this_process(monkeypatch):
+    import os
+    for cores, threads in ((1, 1), (3, 3), (8, 4)):
+        monkeypatch.setattr(os, "sched_getaffinity", lambda pid, n=cores: set(range(n)), raising=False)
+        assert LocalServerConfig(model_path="m.gguf").threads == threads
