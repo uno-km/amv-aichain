@@ -17,6 +17,9 @@
  */
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
+import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { tool } from "../graph/agent.js";
 const execFileAsync = promisify(execFile);
 async function safeExec(cmd, args = [], timeout = 30000) {
@@ -43,7 +46,7 @@ export const inferBitnetLlm = tool({
     const prompt = args?.prompt ?? "";
     const maxTokens = args?.max_tokens ?? 128;
     try {
-        return await safeExec("amv-bitnet", ["--prompt", prompt, "--n-predict", String(maxTokens)], 45000);
+        return await safeExec("amv-bitnet", ["run", `--prompt=${prompt}`, "--n-predict", String(maxTokens)], 600000);
     }
     catch (err) {
         return JSON.stringify({
@@ -65,9 +68,17 @@ export const transcribeSpeech = tool({
     }
 }, async (args) => {
     const duration = args?.duration_sec ?? 5;
-    const cmdArgs = args?.audio_path ? ["--input", args.audio_path] : ["--duration", String(duration)];
+    const audio = args?.audio_path;
+    // A wrong path is an error. It must not turn into a recording of the room.
+    if (audio && !existsSync(audio)) {
+      return JSON.stringify({ error: "AUDIO_FILE_NOT_FOUND", message: `No such audio file: ${audio}` });
+    }
+    if (!audio && !(duration > 0)) {
+      return JSON.stringify({ error: "INVALID_DURATION", message: "duration_sec must be greater than 0." });
+    }
+    const cmdArgs = audio ? ["transcribe", "--", audio] : ["listen", "--duration", String(Math.ceil(duration))];
     try {
-        return await safeExec("amv-stt", cmdArgs, (duration + 15) * 1000);
+        return await safeExec("amv-stt", cmdArgs, audio ? 1800000 : (duration + 300) * 1000);
     }
     catch (err) {
         return JSON.stringify({
@@ -83,15 +94,15 @@ export const generateDiffusionImage = tool({
         type: "object",
         properties: {
             prompt: { type: "string", description: "Text description for image generation" },
-            output_path: { type: "string", description: "Target image file path (default: /tmp/output.png)" }
+            output_path: { type: "string", description: "Target image file path (default: a file in the temporary folder)" }
         },
         required: ["prompt"]
     }
 }, async (args) => {
     const prompt = args?.prompt ?? "";
-    const outPath = args?.output_path ?? "/tmp/output.png";
+    const outPath = args?.output_path ?? join(tmpdir(), "output.png");
     try {
-        return await safeExec("amv-diffusion", ["--prompt", prompt, "--output", outPath], 60000);
+        return await safeExec("amv-diffusion", ["generate", `--output=${outPath}`, "--", prompt], 1800000);
     }
     catch (err) {
         return JSON.stringify({
@@ -107,17 +118,15 @@ export const browseWebHeadless = tool({
         type: "object",
         properties: {
             url: { type: "string", description: "Target HTTP/HTTPS URL" },
-            query: { type: "string", description: "Search query or target CSS selector" }
+            query: { type: "string", description: "CSS selector of the element to read (default: the page)" }
         },
         required: ["url"]
     }
 }, async (args) => {
     const url = args?.url ?? "";
-    const cmdArgs = ["--url", url];
-    if (args?.query)
-        cmdArgs.push("--query", args.query);
+    const cmdArgs = ["crawl", ...(args?.query ? [`--selector=${args.query}`] : []), "--", url];
     try {
-        return await safeExec("amv-playwright", cmdArgs, 30000);
+        return await safeExec("amv-playwright", cmdArgs, 120000);
     }
     catch (err) {
         return JSON.stringify({
@@ -128,27 +137,27 @@ export const browseWebHeadless = tool({
 });
 export const synthesizeSpeech = tool({
     name: "amv_tts_synth",
-    description: "Synthesizes text into high-quality WAV audio file using on-device DSP or ONNX neural vocoder.",
+    description: "Synthesizes text into high-quality WAV audio file using an on-device neural voice.",
     parameters: {
         type: "object",
         properties: {
             text: { type: "string", description: "Input text to synthesize into speech" },
-            output_path: { type: "string", description: "Target audio WAV output file path (default: /tmp/output.wav)" },
+            output_path: { type: "string", description: "Target audio WAV output file path (default: a file in the temporary folder)" },
             lang: { type: "string", description: "Language code: 'ko' (Korean) or 'en' (English) (default: ko)" },
             speed: { type: "number", description: "Speech speed multiplier between 0.5 and 2.0 (default: 1.0)" },
-            engine: { type: "string", description: "Synthesis engine: 'auto', 'dsp', or 'onnx' (default: auto)" }
+            engine: { type: "string", description: "Synthesis engine, for example 'auto', 'neural' or 'kokoro' (default: auto)" }
         },
         required: ["text"]
     }
 }, async (args) => {
     const text = args?.text ?? "";
-    const outPath = args?.output_path ?? "/tmp/output.wav";
+    const outPath = args?.output_path ?? join(tmpdir(), "output.wav");
     const lang = args?.lang ?? "ko";
     const speed = String(args?.speed ?? 1.0);
     const engine = args?.engine ?? "auto";
-    const cmdArgs = ["synth", "-t", text, "-o", outPath, "-l", lang, "-s", speed, "-e", engine];
+    const cmdArgs = ["synth", `--text=${text}`, "-o", outPath, "-l", lang, "-s", speed, "-e", engine];
     try {
-        return await safeExec("amv-tts", cmdArgs, 45000);
+        return await safeExec("amv-tts", cmdArgs, 300000);
     }
     catch (err) {
         return JSON.stringify({
@@ -173,7 +182,7 @@ export const speakText = tool({
     const text = args?.text ?? "";
     const lang = args?.lang ?? "ko";
     const stream = args?.stream ?? "MUSIC";
-    const cmdArgs = ["speak", "-t", text, "-l", lang, "-s", stream];
+    const cmdArgs = ["speak", `--text=${text}`, "-l", lang, "-s", stream];
     try {
         return await safeExec("amv-tts", cmdArgs, 30000);
     }
@@ -199,11 +208,11 @@ export const analyzeImageVlm = tool({
 }, async (args) => {
     const imgPath = args?.image_path ?? "";
     const prompt = args?.prompt ?? "Describe this image in detail.";
-    const cmdArgs = ["vlm", imgPath, "-p", prompt];
+    const cmdArgs = ["vlm", imgPath, `--prompt=${prompt}`];
     if (args?.model)
         cmdArgs.push("-m", args.model);
     try {
-        return await safeExec("amv-vision", cmdArgs, 60000);
+        return await safeExec("amv-vision", cmdArgs, 1800000);
     }
     catch (err) {
         return JSON.stringify({
@@ -214,18 +223,18 @@ export const analyzeImageVlm = tool({
 });
 export const detectFaces = tool({
     name: "amv_vision_detect_face",
-    description: "Detects faces in an image using on-device Haar cascade detector and extracts the cropped face.",
+    description: "Detects faces in an image using the on-device face detector and extracts the cropped face.",
     parameters: {
         type: "object",
         properties: {
             image_path: { type: "string", description: "Target input image file path" },
-            output_path: { type: "string", description: "Target output file path for cropped face (default: /tmp/face_crop.jpg)" }
+            output_path: { type: "string", description: "Target output file path for cropped face (default: a file in the temporary folder)" }
         },
         required: ["image_path"]
     }
 }, async (args) => {
     const imgPath = args?.image_path ?? "";
-    const outPath = args?.output_path ?? "/tmp/face_crop.jpg";
+    const outPath = args?.output_path ?? join(tmpdir(), "face_crop.jpg");
     const cmdArgs = ["detect-face", imgPath, "-o", outPath];
     try {
         return await safeExec("amv-vision", cmdArgs, 30000);
@@ -244,7 +253,7 @@ export const detectEdgesCanny = tool({
         type: "object",
         properties: {
             image_path: { type: "string", description: "Target input image file path" },
-            output_path: { type: "string", description: "Target output file path for edge image (default: /tmp/edges.png)" },
+            output_path: { type: "string", description: "Target output file path for edge image (default: a file in the temporary folder)" },
             low: { type: "number", description: "Low hysteresis threshold (default: 40.0)" },
             high: { type: "number", description: "High hysteresis threshold (default: 120.0)" }
         },
@@ -252,7 +261,7 @@ export const detectEdgesCanny = tool({
     }
 }, async (args) => {
     const imgPath = args?.image_path ?? "";
-    const outPath = args?.output_path ?? "/tmp/edges.png";
+    const outPath = args?.output_path ?? join(tmpdir(), "edges.png");
     const low = String(args?.low ?? 40.0);
     const high = String(args?.high ?? 120.0);
     const cmdArgs = ["canny", imgPath, "-o", outPath, "--low", low, "--high", high];

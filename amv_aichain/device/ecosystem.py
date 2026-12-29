@@ -9,8 +9,7 @@ Provides standard Tool interfaces for uno-km sovereign edge modules:
 - amv-stt (Speech-to-Text)
 - amv-diffusion (Device Resource-based Image Generation)
 - amv-playwright (Headless Browser Automation)
-Zero fake simulation strings - 100% Ground Truth native execution & diagnostics.
-Zero external heavy dependencies - Pure Python 3.10+ standard library.
+Each tool runs the command line program of the package and returns its output, or a JSON error.
 """
 
 from __future__ import annotations
@@ -18,6 +17,7 @@ import os
 import json
 import shutil
 import subprocess
+import tempfile
 from typing import Any, Dict, List, Optional
 from amv_aichain.graph.agent import Tool, tool
 
@@ -29,6 +29,11 @@ class SubprocessExecutionError(RuntimeError):
         self.stdout = stdout
         self.stderr = stderr
         super().__init__(f"Command '{' '.join(cmd)}' failed (code {returncode}): {stderr.strip() or stdout.strip()}")
+
+
+def _default_file(name: str) -> str:
+    """A file in the temporary folder of this system; Termux has no writable /tmp."""
+    return os.path.join(tempfile.gettempdir(), name)
 
 
 def _safe_exec(args: List[str], timeout: float = 15.0) -> str:
@@ -66,7 +71,7 @@ def infer_bitnet_llm(prompt: str, max_tokens: int = 128) -> str:
         })
 
     try:
-        return _safe_exec([bitnet_bin, "--prompt", prompt, "--n-predict", str(int(max_tokens))], timeout=45.0)
+        return _safe_exec([bitnet_bin, "run", f"--prompt={prompt}", "--n-predict", str(int(max_tokens))], timeout=600.0)
     except SubprocessExecutionError as err:
         return json.dumps({
             "error": "BITNET_INFERENCE_FAILED",
@@ -97,14 +102,18 @@ def transcribe_speech(audio_path: Optional[str] = None, duration_sec: int = 5) -
             "message": "amv-stt CLI is not installed in PATH. Install via 'pip install amv-stt' or clone uno-km/amv-stt."
         })
 
-    cmd = [stt_bin]
-    if audio_path and os.path.exists(audio_path):
-        cmd.extend(["--input", audio_path])
+    if audio_path:
+        # A wrong path is an error. It must not turn into a recording of the room.
+        if not os.path.isfile(audio_path):
+            return json.dumps({"error": "AUDIO_FILE_NOT_FOUND", "message": f"No such audio file: {audio_path}"})
+        cmd = [stt_bin, "transcribe", "--", audio_path]
     else:
-        cmd.extend(["--duration", str(int(duration_sec))])
-    
+        if int(duration_sec) <= 0:
+            return json.dumps({"error": "INVALID_DURATION", "message": "duration_sec must be greater than 0."})
+        cmd = [stt_bin, "listen", "--duration", str(int(duration_sec))]
+
     try:
-        return _safe_exec(cmd, timeout=float(duration_sec + 15))
+        return _safe_exec(cmd, timeout=1800.0 if audio_path else float(duration_sec + 300))
     except SubprocessExecutionError as err:
         return json.dumps({
             "error": "TRANSCRIPTION_FAILED",
@@ -121,13 +130,14 @@ def transcribe_speech(audio_path: Optional[str] = None, duration_sec: int = 5) -
         "type": "object",
         "properties": {
             "prompt": {"type": "string", "description": "Text description for image generation"},
-            "output_path": {"type": "string", "description": "Target image file path (default: /tmp/output.png)"}
+            "output_path": {"type": "string", "description": "Target image file path (default: a file in the temporary folder)"}
         },
         "required": ["prompt"]
     }
 )
-def generate_diffusion_image(prompt: str, output_path: str = "/tmp/output.png") -> str:
+def generate_diffusion_image(prompt: str, output_path: Optional[str] = None) -> str:
     """Invokes amv-diffusion CLI or returns explicit error status."""
+    output_path = output_path or _default_file("output.png")
     diff_bin = shutil.which("amv-diffusion")
     if not diff_bin:
         return json.dumps({
@@ -136,7 +146,7 @@ def generate_diffusion_image(prompt: str, output_path: str = "/tmp/output.png") 
         })
 
     try:
-        return _safe_exec([diff_bin, "--prompt", prompt, "--output", output_path], timeout=60.0)
+        return _safe_exec([diff_bin, "generate", f"--output={output_path}", "--", prompt], timeout=1800.0)
     except SubprocessExecutionError as err:
         return json.dumps({
             "error": "IMAGE_GENERATION_FAILED",
@@ -153,7 +163,7 @@ def generate_diffusion_image(prompt: str, output_path: str = "/tmp/output.png") 
         "type": "object",
         "properties": {
             "url": {"type": "string", "description": "Target HTTP/HTTPS URL"},
-            "query": {"type": "string", "description": "Search query or target CSS selector"}
+            "query": {"type": "string", "description": "CSS selector of the element to read (default: the page)"}
         },
         "required": ["url"]
     }
@@ -167,11 +177,12 @@ def browse_web_headless(url: str, query: str = "") -> str:
             "message": "amv-playwright CLI is not installed in PATH. Install via 'pip install amv-playwright' or clone uno-km/amv-playwright."
         })
 
-    cmd = [play_bin, "--url", url]
+    cmd = [play_bin, "crawl"]
     if query:
-        cmd.extend(["--query", query])
+        cmd.append(f"--selector={query}")
+    cmd.extend(["--", url])
     try:
-        return _safe_exec(cmd, timeout=30.0)
+        return _safe_exec(cmd, timeout=120.0)
     except SubprocessExecutionError as err:
         return json.dumps({
             "error": "BROWSE_FAILED",
@@ -183,22 +194,22 @@ def browse_web_headless(url: str, query: str = "") -> str:
 
 @tool(
     name="amv_tts_synth",
-    description="Synthesizes text into high-quality WAV audio file using on-device DSP or ONNX neural vocoder.",
+    description="Synthesizes text into high-quality WAV audio file using an on-device neural voice.",
     parameters={
         "type": "object",
         "properties": {
             "text": {"type": "string", "description": "Input text to synthesize into speech"},
-            "output_path": {"type": "string", "description": "Target audio WAV output file path (default: /tmp/output.wav)"},
+            "output_path": {"type": "string", "description": "Target audio WAV output file path (default: a file in the temporary folder)"},
             "lang": {"type": "string", "description": "Language code: 'ko' (Korean) or 'en' (English) (default: ko)"},
             "speed": {"type": "number", "description": "Speech speed multiplier between 0.5 and 2.0 (default: 1.0)"},
-            "engine": {"type": "string", "description": "Synthesis engine: 'auto', 'dsp', or 'onnx' (default: auto)"}
+            "engine": {"type": "string", "description": "Synthesis engine, for example 'auto', 'neural' or 'kokoro' (default: auto)"}
         },
         "required": ["text"]
     }
 )
 def synthesize_speech(
     text: str,
-    output_path: str = "/tmp/output.wav",
+    output_path: Optional[str] = None,
     lang: str = "ko",
     speed: float = 1.0,
     engine: str = "auto"
@@ -213,14 +224,14 @@ def synthesize_speech(
 
     cmd = [
         tts_bin, "synth",
-        "-t", text,
-        "-o", output_path,
+        f"--text={text}",
+        "-o", output_path or _default_file("output.wav"),
         "-l", lang,
         "-s", str(float(speed)),
         "-e", engine
     ]
     try:
-        return _safe_exec(cmd, timeout=45.0)
+        return _safe_exec(cmd, timeout=300.0)
     except SubprocessExecutionError as err:
         return json.dumps({
             "error": "TTS_SYNTHESIS_FAILED",
@@ -252,7 +263,7 @@ def speak_text(text: str, lang: str = "ko", stream: str = "MUSIC") -> str:
             "message": "amv-tts CLI is not installed in PATH. Install via 'pip install amv-tts' or 'amv-aichain install tts'."
         })
 
-    cmd = [tts_bin, "speak", "-t", text, "-l", lang, "-s", stream]
+    cmd = [tts_bin, "speak", f"--text={text}", "-l", lang, "-s", stream]
     try:
         return _safe_exec(cmd, timeout=30.0)
     except SubprocessExecutionError as err:
@@ -286,11 +297,11 @@ def analyze_image_vlm(image_path: str, prompt: str = "Describe this image in det
             "message": "amv-vision CLI is not installed in PATH. Install via 'pip install amv-vision' or 'amv-aichain install vision'."
         })
 
-    cmd = [vision_bin, "vlm", image_path, "-p", prompt]
+    cmd = [vision_bin, "vlm", image_path, f"--prompt={prompt}"]
     if model:
         cmd.extend(["-m", model])
     try:
-        return _safe_exec(cmd, timeout=60.0)
+        return _safe_exec(cmd, timeout=1800.0)
     except SubprocessExecutionError as err:
         return json.dumps({
             "error": "VISION_VLM_FAILED",
@@ -302,17 +313,17 @@ def analyze_image_vlm(image_path: str, prompt: str = "Describe this image in det
 
 @tool(
     name="amv_vision_detect_face",
-    description="Detects faces in an image using on-device Haar cascade detector and extracts the cropped face.",
+    description="Detects faces in an image using the on-device face detector and extracts the cropped face.",
     parameters={
         "type": "object",
         "properties": {
             "image_path": {"type": "string", "description": "Target input image file path"},
-            "output_path": {"type": "string", "description": "Target output file path for cropped face (default: /tmp/face_crop.jpg)"}
+            "output_path": {"type": "string", "description": "Target output file path for cropped face (default: a file in the temporary folder)"}
         },
         "required": ["image_path"]
     }
 )
-def detect_faces(image_path: str, output_path: str = "/tmp/face_crop.jpg") -> str:
+def detect_faces(image_path: str, output_path: Optional[str] = None) -> str:
     """Invokes amv-vision detect-face CLI or returns explicit error status."""
     vision_bin = shutil.which("amv-vision")
     if not vision_bin:
@@ -321,7 +332,7 @@ def detect_faces(image_path: str, output_path: str = "/tmp/face_crop.jpg") -> st
             "message": "amv-vision CLI is not installed in PATH. Install via 'pip install amv-vision' or 'amv-aichain install vision'."
         })
 
-    cmd = [vision_bin, "detect-face", image_path, "-o", output_path]
+    cmd = [vision_bin, "detect-face", image_path, "-o", output_path or _default_file("face_crop.jpg")]
     try:
         return _safe_exec(cmd, timeout=30.0)
     except SubprocessExecutionError as err:
@@ -340,7 +351,7 @@ def detect_faces(image_path: str, output_path: str = "/tmp/face_crop.jpg") -> st
         "type": "object",
         "properties": {
             "image_path": {"type": "string", "description": "Target input image file path"},
-            "output_path": {"type": "string", "description": "Target output file path for edge image (default: /tmp/edges.png)"},
+            "output_path": {"type": "string", "description": "Target output file path for edge image (default: a file in the temporary folder)"},
             "low": {"type": "number", "description": "Low hysteresis threshold (default: 40.0)"},
             "high": {"type": "number", "description": "High hysteresis threshold (default: 120.0)"}
         },
@@ -349,7 +360,7 @@ def detect_faces(image_path: str, output_path: str = "/tmp/face_crop.jpg") -> st
 )
 def detect_edges_canny(
     image_path: str,
-    output_path: str = "/tmp/edges.png",
+    output_path: Optional[str] = None,
     low: float = 40.0,
     high: float = 120.0
 ) -> str:
@@ -361,7 +372,7 @@ def detect_edges_canny(
             "message": "amv-vision CLI is not installed in PATH. Install via 'pip install amv-vision' or 'amv-aichain install vision'."
         })
 
-    cmd = [vision_bin, "canny", image_path, "-o", output_path, "--low", str(float(low)), "--high", str(float(high))]
+    cmd = [vision_bin, "canny", image_path, "-o", output_path or _default_file("edges.png"), "--low", str(float(low)), "--high", str(float(high))]
     try:
         return _safe_exec(cmd, timeout=30.0)
     except SubprocessExecutionError as err:

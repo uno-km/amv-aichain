@@ -408,8 +408,9 @@ def cmd_run(model_name: str, replace: bool = False) -> None:
         ServerProtocolMismatchError,
         ModelIdentityMismatchError,
     )
-    target = model_name.lower().strip()
-    if target in MODELS_REGISTRY:
+    target = model_name.strip()
+    if target.lower() in MODELS_REGISTRY:  # names in any case; a path stays as it is
+        target = target.lower()
         try:
             model_file = download_verified_model(target)
             trust_level = "registry-sha256-verified"
@@ -442,6 +443,7 @@ def cmd_run(model_name: str, replace: bool = False) -> None:
 
     print(f"✓ Model verified [Trust Level: {trust_level}]")
 
+    mgr = None  # the server that this call starts, if any
     # Check if existing server is running with strict identity and model matching
     endpoint = "http://127.0.0.1:8080"
     server_alive = False
@@ -522,7 +524,11 @@ def cmd_run(model_name: str, replace: bool = False) -> None:
             except Exception as ex:
                 print(f"[-] Error: {str(ex)}")
     finally:
-        print("\nSession ended.")
+        if mgr is not None:
+            mgr.stop()
+            print("\nSession ended, server stopped.")
+        else:
+            print("\nSession ended. The server was running before and stays on.")
 
 def cmd_serve(port: int, host: str, api_key: Optional[str] = None, allow_insecure_network: bool = False) -> None:
     """Launches instant 1-line agent server with Live Web Dashboard."""
@@ -535,7 +541,11 @@ def cmd_serve(port: int, host: str, api_key: Optional[str] = None, allow_insecur
 
     prompt = PromptTemplate.from_template("Edge Task: {input}")
     chain = prompt | (lambda s: f"amv-aichain processed: {s}")
-    serve(chain, host=host, port=port, api_key=api_key, block=True)
+    try:
+        serve(chain, host=host, port=port, api_key=api_key, block=True)
+    except (OSError, OverflowError) as ex:
+        print(f"[-] Cannot listen on {host}:{port}: {ex}", file=sys.stderr)
+        sys.exit(1)
 
 def main() -> None:
     parser = argparse.ArgumentParser(

@@ -359,6 +359,11 @@ class LocalAgent:
         # 1. Resolve mode and chat model with intuitive progressive defaults
         resolved_mode = mode or "connect"
         target_endpoint = "http://127.0.0.1:8080"
+        endpoint = kwargs.pop("endpoint", None)
+        if endpoint is not None:
+            if endpoint_or_mode:
+                raise TypeError("LocalAgent got the endpoint twice")
+            endpoint_or_mode = endpoint
 
         if endpoint_or_mode:
             if endpoint_or_mode in {"connect", "managed", "embedded", "remote"}:

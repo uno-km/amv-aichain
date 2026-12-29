@@ -19,3 +19,19 @@ test("Node.js: Device tools default suite", async () => {
   const parsedSensor = JSON.parse(sensorRes);
   assert.ok("accelerometer" in parsedSensor || "error" in parsedSensor);
 });
+
+test("device tools report what did not happen", async () => {
+  const { vibrateDevice, sendNotification, textToSpeech, executeShellCommand } = await import("../js/esm/device/tools.js");
+  const path = process.env.PATH;
+  process.env.PATH = "";
+  try {
+    for (const [tool, args] of [[vibrateDevice, { duration_ms: 100 }], [sendNotification, { content: "x" }], [textToSpeech, { text: "x" }]]) {
+      assert.match(JSON.parse(await tool.func(args)).error, /_UNAVAILABLE$/);
+    }
+  } finally {
+    process.env.PATH = path;
+  }
+  for (const command of ["rm -rf x", "uname; id", "sh -c id", "", "$(id)", "/bin/date"]) {
+    assert.ok(JSON.parse(await executeShellCommand.func({ command })).error, command);
+  }
+});

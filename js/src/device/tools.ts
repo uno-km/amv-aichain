@@ -129,9 +129,8 @@ export const vibrateDevice: Tool = tool(
     if (res !== null) return "Device vibrated successfully.";
 
     return JSON.stringify({
-      status: "mock_success",
-      source: "kernel_vibrator_emulation",
-      duration_ms: ms
+      error: "VIBRATE_UNAVAILABLE",
+      message: "termux-vibrate is not available or failed. Install termux-api and the Termux:API app."
     });
   }
 );
@@ -159,10 +158,8 @@ export const sendNotification: Tool = tool(
     if (res !== null) return "Notification dispatched.";
 
     return JSON.stringify({
-      status: "mock_dispatched",
-      title,
-      content,
-      source: "notification_manager_fallback"
+      error: "NOTIFICATION_UNAVAILABLE",
+      message: "termux-notification is not available or failed. Install termux-api and the Termux:API app."
     });
   }
 );
@@ -191,31 +188,44 @@ export const textToSpeech: Tool = tool(
     if (res !== null) return "Spoken successfully.";
 
     return JSON.stringify({
-      status: "mock_spoken",
-      text,
-      source: "tts_engine_fallback"
+      error: "TTS_UNAVAILABLE",
+      message: "termux-tts-speak is not available or failed. Install termux-api and the Termux:API app."
     });
   }
 );
 
+// The same list as in the Python package.
+const SAFE_COMMANDS = new Set([
+  "termux-battery-status", "termux-sensor", "termux-location", "termux-speech-to-text", "termux-vibrate",
+  "termux-notification", "termux-tts-speak", "termux-torch", "termux-volume",
+  "uname", "uptime", "whoami", "pwd", "date", "ps",
+]);
+
 export const executeShellCommand: Tool = tool(
   {
     name: "termux_shell_exec",
-    description: "Executes a safe sandboxed shell command on the device.",
+    description: "Runs one command of a fixed list (no shell). Only for agents that need it: it is not in the default tools.",
     parameters: {
       type: "object",
       properties: {
-        command: { type: "string", description: "Shell command string" },
+        command: { type: "string", description: "Command and arguments, for example 'uname -a' or 'termux-torch on'" },
         timeout_ms: { type: "integer", description: "Execution timeout in ms" }
       },
       required: ["command"]
     }
   },
   async (args?: { command?: string; timeout_ms?: number }) => {
-    const cmd = args?.command ?? "uname -a";
+    const cmd = String(args?.command ?? "").trim();
+    const tokens: string[] = (cmd.match(/"[^"]*"|'[^']*'|[^\s"']+/g) ?? []).map((part) => part.replace(/^(["'])(.*)\1$/s, "$2"));
+    if (/[;|&`$<>\n\r]/.test(cmd)) {
+      return JSON.stringify({ error: "INJECTION_ATTEMPT_REJECTED", message: "Shell characters are not allowed." });
+    }
+    if (!SAFE_COMMANDS.has(tokens[0] ?? "")) {
+      return JSON.stringify({ error: "COMMAND_NOT_ALLOWED", message: `Allowed: ${[...SAFE_COMMANDS].join(", ")}` });
+    }
     const timeout = args?.timeout_ms ?? 5000;
     try {
-      const { stdout, stderr } = await execFileAsync("sh", ["-c", cmd], { timeout });
+      const { stdout, stderr } = await execFileAsync(tokens[0], tokens.slice(1), { timeout });
       return (stdout || stderr || "Command executed with no output.").trim();
     } catch (e: any) {
       return `Shell Execution Error: ${e.message}`;

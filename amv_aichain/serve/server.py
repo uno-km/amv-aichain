@@ -44,6 +44,7 @@ def is_allowed_loopback_origin(origin: str) -> bool:
 
 class _AgentRequestHandler(BaseHTTPRequestHandler):
     server: AgentServer  # type: ignore
+    timeout = 60  # seconds without a byte from the client; otherwise it holds its thread for ever
 
     def do_OPTIONS(self) -> None:
         self.send_response(200)
@@ -72,7 +73,8 @@ class _AgentRequestHandler(BaseHTTPRequestHandler):
         import hmac
         auth_header = self.headers.get("Authorization", "")
         expected = f"Bearer {self.server.api_key}"
-        if hmac.compare_digest(auth_header, expected):
+        # As bytes: compare_digest refuses text with other than ASCII characters. Header bytes arrive as latin-1.
+        if hmac.compare_digest(auth_header.encode("latin-1", "replace"), expected.encode("utf-8")):
             return True
         self.send_response(401)
         self._send_cors_headers()
@@ -181,7 +183,11 @@ class _AgentRequestHandler(BaseHTTPRequestHandler):
             self.wfile.write(json.dumps({"error": f"Payload too large (limit {self.server.max_body_bytes} bytes)."}).encode("utf-8"))
             return
 
-        body_bytes = self.rfile.read(content_length) if content_length > 0 else b"{}"
+        try:
+            body_bytes = self.rfile.read(content_length) if content_length > 0 else b"{}"
+        except TimeoutError:  # the client stopped sending
+            self.close_connection = True
+            return
         try:
             payload = json.loads(body_bytes.decode("utf-8")) if body_bytes.strip() else {}
             if not isinstance(payload, dict):
@@ -265,6 +271,9 @@ class _AgentRequestHandler(BaseHTTPRequestHandler):
 
 class AgentServer(ThreadingHTTPServer):
     """Zero-dependency Multi-Threaded HTTP, SSE & Live Dashboard Server for Runnables and Agents."""
+
+    request_queue_size = 128  # the default of 5 drops connections when many clients come at once
+    daemon_threads = True
 
     def __init__(
         self,

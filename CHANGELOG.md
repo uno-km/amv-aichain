@@ -7,6 +7,12 @@
 - None of the four listed models could be used: two checksums were wrong and two repositories are not public. The list now has `qwen-2.5-0.5b`, `qwen-2.5-1.5b`, `llama-3.2-3b` and `bge-small` (embeddings), each with a pinned revision and its real checksum. `bitnet-3b` and `bge-micro` are gone.
 - `pull` and `run` end with exit code 1 when they fail (0 before).
 - `amv-aichain install llamacpp` installs the engine that `run` needs; the old hint installed something else.
+- `run <path>` accepts paths with capital letters, and the server that `run` started ends with the session. Before, it kept running and `stop` did not find it.
+- The tools for the other packages (bitnet, stt, diffusion, playwright) call commands that exist; every call failed before. A wrong audio path is an error and no longer starts a recording of the microphone. Results go to the temporary folder of the system instead of `/tmp`, which Termux does not have, and slow engines get enough time.
+- Node.js device tools report an error when vibration, notification or speech did not happen (they answered `mock_success`), and the shell tool runs only the commands of the fixed list that the Python package has; it ran anything. In Python, notification and speech no longer report success after a failure.
+- `LocalAgent(endpoint=...)` uses that address; it was ignored.
+- `serve`: 50 clients at once are answered (connections were dropped), an API key or header with other than ASCII characters works, clients that stop sending are dropped, and a port in use is a message instead of a traceback.
+- Node.js `serve()`: a failing stream or an invalid address in one request ended the whole program. Both get an error answer.
 - `setup` really loads the modules that it reports as working, and no longer claims a battery fallback.
 - Node.js: a prompt template followed by a chat model works (`messages.map is not a function` before), so the README example runs.
 

@@ -64,7 +64,7 @@ export function serve(runnable, options = {}) {
     const apiKey = options.apiKey;
     const maxBodyBytes = options.maxBodyBytes ?? 2 * 1024 * 1024;
     const allowedOrigins = options.corsOrigins;
-    const server = http.createServer(async (req, res) => {
+    const handle = async (req, res) => {
         const origin = req.headers["origin"] || "";
         // Strict structural loopback CORS
         if (allowedOrigins) {
@@ -102,7 +102,14 @@ export function serve(runnable, options = {}) {
             return;
         }
         // Healthcheck endpoint
-        const parsedPath = req.url ? new URL(req.url, `http://${req.headers.host || "127.0.0.1"}`).pathname : "/";
+        let parsedPath;
+        try {
+          parsedPath = new URL(req.url || "/", "http://localhost").pathname;
+        } catch {
+          res.writeHead(400, { "Content-Type": "application/json" });
+          res.end(JSON.stringify({ error: "INVALID_URL", message: "The request path is not a valid URL." }));
+          return;
+        }
         if (parsedPath === `${prefix}/health` && req.method === "GET") {
             res.writeHead(200, { "Content-Type": "application/json" });
             res.end(JSON.stringify({
@@ -171,6 +178,10 @@ export function serve(runnable, options = {}) {
                 res.end();
             }
             catch (err) {
+                if (res.headersSent) { // the answer has begun: the error is its last event
+                  res.end(`data: ${JSON.stringify({ error: "STREAM_ERROR", message: err.message })}\n\n`);
+                  return;
+                }
                 const status = err.statusCode || 500;
                 res.writeHead(status, { "Content-Type": "application/json" });
                 res.end(JSON.stringify({ error: "STREAM_ERROR", message: err.message }));
@@ -179,6 +190,14 @@ export function serve(runnable, options = {}) {
         }
         res.writeHead(404, { "Content-Type": "application/json" });
         res.end(JSON.stringify({ error: "NOT_FOUND", message: `Endpoint ${req.url} not found.` }));
+    };
+    // A rejected handler would end the whole program that calls serve().
+    const server = http.createServer((req, res) => {
+      handle(req, res).catch((err) => {
+        console.error(`[amv-aichain] Request failed: ${err?.message ?? err}`);
+        if (!res.headersSent) res.writeHead(500, { "Content-Type": "application/json" });
+        res.end();
+      });
     });
     server.listen(port, host, () => {
         console.log(`[*] amv-aichain serving agent on http://${host}:${port}${prefix}`);

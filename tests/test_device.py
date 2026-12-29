@@ -78,3 +78,14 @@ def test_default_device_tools():
     assert "termux_vibrate" in tool_names
     assert "termux_notification" in tool_names
     assert "termux_tts_speak" in tool_names
+
+
+def test_failed_actions_are_not_reported_as_success(monkeypatch):
+    import subprocess
+    from amv_aichain.device import tools
+
+    monkeypatch.setattr(tools.shutil, "which", lambda name: name)
+    monkeypatch.setattr(tools.subprocess, "run", lambda args, **kw: subprocess.CompletedProcess(args, 1, "", "no API app"))
+    for result in (tools.send_notification("a", "b"), tools.speak_tts("a")):
+        assert "no API app" in json.loads(result)["message"]
+        assert "error" in json.loads(result)

@@ -6,7 +6,6 @@ amv-aichain Device Toolkit: Android & Termux Native Hardware Tools
 ==============================================================================
 Provides standard Tool interfaces for Termux-API hardware controls
 (battery, sensors, vibration, TTS, notifications, location/GPS, STT, camera, shell).
-Zero fake simulation strings - 100% Ground Truth native execution & diagnostics.
 Zero external heavy dependencies - Pure Python 3.10+ standard library.
 """
 
@@ -42,6 +41,18 @@ def _run_cmd(args: List[str], timeout: float = 3.0) -> Optional[str]:
     except Exception as exc:
         logger.error("Unexpected error executing %s: %s", args, exc, exc_info=True)
         return None
+
+def _run_action(args: List[str], timeout: float) -> Optional[str]:
+    """Run a command that has no output of interest. None when it worked, otherwise the reason."""
+    try:
+        res = subprocess.run(args, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        return f"{args[0]} did not answer within {timeout:g} seconds. Is the Termux:API app installed?"
+    except OSError as exc:
+        return str(exc)
+    if res.returncode != 0:
+        return (res.stderr or res.stdout or "").strip() or f"{args[0]} ended with code {res.returncode}"
+    return None
 
 @tool(
     name="termux_battery_status",
@@ -253,7 +264,9 @@ def vibrate_device(duration_ms: int = 500, force: bool = False) -> str:
 def send_notification(title: str, content: str) -> str:
     """Dispatches a native notification via termux-notification."""
     if shutil.which("termux-notification"):
-        _run_cmd(["termux-notification", "--title", str(title), "--content", str(content)])
+        failure = _run_action(["termux-notification", "--title", str(title), "--content", str(content)], 5.0)
+        if failure:
+            return json.dumps({"error": "NOTIFICATION_FAILED", "message": failure})
         return json.dumps({"status": "SUCCESS", "message": f"Notification displayed: [{title}] {content}"})
     return json.dumps({
         "error": "NOTIFICATION_UNAVAILABLE",
@@ -274,7 +287,9 @@ def send_notification(title: str, content: str) -> str:
 def speak_tts(text: str) -> str:
     """Synthesizes speech via termux-tts-speak."""
     if shutil.which("termux-tts-speak"):
-        _run_cmd(["termux-tts-speak", str(text)])
+        failure = _run_action(["termux-tts-speak", str(text)], 60.0)
+        if failure:
+            return json.dumps({"error": "TTS_FAILED", "message": failure})
         return json.dumps({"status": "SUCCESS", "message": f"TTS spoken: '{text}'"})
     return json.dumps({
         "error": "TTS_UNAVAILABLE",

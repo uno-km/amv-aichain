@@ -201,3 +201,39 @@ def test_models_are_pinned_to_a_revision_with_a_checksum():
     for name, info in MODELS_REGISTRY.items():
         assert re.search(r"/resolve/[0-9a-f]{40}/" + re.escape(info["filename"]) + "$", info["url"]), name
         assert re.fullmatch(r"[0-9a-f]{64}", info["sha256"]), name
+
+
+def test_run_keeps_the_path_and_stops_the_server_that_it_started(monkeypatch, tmp_path, capsys):
+    from amv_aichain import cli
+    from amv_aichain.core import local_agent
+
+    model = tmp_path / "Model-A.gguf"
+    model.write_bytes(b"GGUF")
+    calls = []
+
+    class Manager:
+        def __init__(self, config):
+            calls.append(config.model_path)
+
+        def start(self, **kwargs):
+            calls.append("start")
+
+        def stop(self):
+            calls.append("stop")
+
+    def verify(**kwargs):
+        if "start" not in calls:
+            raise local_agent.ServerConnectionRefusedError("nothing there")
+
+    monkeypatch.setattr(cli, "LocalServerManager", Manager)
+    monkeypatch.setattr(cli.shutil, "which", lambda name: name)
+    monkeypatch.setattr(local_agent.ServerIdentityVerifier, "verify", staticmethod(verify))
+    monkeypatch.setattr("builtins.input", lambda *a: "exit")
+    cli.cmd_run(str(model))
+    assert calls == [str(model), "start", "stop"]
+
+
+def test_local_agent_uses_the_endpoint_keyword():
+    from amv_aichain import LocalAgent
+
+    assert "127.0.0.1:9999" in str(LocalAgent(endpoint="http://127.0.0.1:9999").chat_model.base_url)
