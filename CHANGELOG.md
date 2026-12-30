@@ -1,4 +1,4 @@
-# v2.0.3 (2026-12-29) — Exact version strings and current package names
+# v2.0.3 (2027-01-01) — Exact version strings and current package names
 
 ### Fixed
 - Python 3.14 on Android: one request with deep nesting ended the whole server, because a thread has only 1 MB of stack there. The threads get 8 MB now.
